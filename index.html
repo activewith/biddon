@@ -8535,11 +8535,14 @@ function extractBidFields(t){
       var _D1='(\\d{4})\\s*[.\\-/년]\\s*(\\d{1,2})\\s*[.\\-/월]\\s*(\\d{1,2})\\s*[일.]?'+_WD;
       var _D2='(?:(\\d{4})\\s*[.\\-/년]\\s*)?(\\d{1,2})\\s*[.\\-/월]\\s*(\\d{1,2})\\s*[일.]?'+_WD;
       var _SEP='\\s*(?:[~∼～〜\\-–—]|부터|에서)\\s*';
-      var _anchors=[/주\s*공\s*정[^\d]{0,60}?기\s*간[^\d]{0,30}/,/주\s*공\s*정[^\d]{0,40}/];
+      // 2026-12-02: "주공정작업 예정기간(23kV GIS 교체) : 2027.01.11 ∼ 2027.08.14" — 기간 뒤 괄호 설명(숫자 포함)을 건너뛰고,
+      //   첫 앵커는 문서 안의 모든 주공정 기간을 모아 괄호 설명을 앞에 붙임(같은 기간 중복 제거)
+      var _anchors=[/주\s*공\s*정[^\d]{0,60}?기\s*간\s*(?:[\(\[（]([^\)\]）\n]{1,40})[\)\]）])?[^\d]{0,30}/,/주\s*공\s*정[^\d]{0,40}/];
       var _out=[];
       for(var _ai=0;_ai<_anchors.length&&!_out.length;_ai++){
         var _ag=new RegExp(_anchors[_ai].source,'g'),_am;
-        while(!_out.length&&(_am=_ag.exec(t))){
+        while((_ai===0||!_out.length)&&(_am=_ag.exec(t))){
+        var _lbl=_am[1]?'('+_am[1].replace(/\s+/g,' ').trim()+') ':'';
         var _pos=_am.index+_am[0].length;
         while(_pos<t.length){
           var _rg=new RegExp(_D1+_SEP+_D2,'y');_rg.lastIndex=_pos;
@@ -8548,7 +8551,8 @@ function extractBidFields(t){
           var _y1=+_mp[1],_m1=+_mp[2],_d1=+_mp[3],_y2=_mp[4]?+_mp[4]:_y1,_m2=+_mp[5],_d2=+_mp[6];
           if(!_mp[4]&&_m2<_m1)_y2=_y1+1;
           if(!(_m1>=1&&_m1<=12&&_d1>=1&&_d1<=31&&_m2>=1&&_m2<=12&&_d2>=1&&_d2<=31))break;
-          _out.push(_y1+'. '+_m1+'. '+_d1+' ~ '+_y2+'. '+_m2+'. '+_d2);
+          var _one=_lbl+_y1+'. '+_m1+'. '+_d1+' ~ '+_y2+'. '+_m2+'. '+_d2;
+          if(_out.indexOf(_one)<0)_out.push(_one);
           _pos=_rg.lastIndex;
           var _gap=/^[\s\/,·、;]*/.exec(t.slice(_pos))[0];
           _pos+=_gap.length;
@@ -8563,9 +8567,15 @@ function extractBidFields(t){
     if(/전\s*력\s*케\s*이\s*블|\bJIG\b|plug\s*-?\s*in/i.test(t))r.한전케이블='해당';
     // 2026-11-23: 변전기자재 설치공사 기준서(시공경험 18·경영 12) 감지
     if(/변\s*전\s*기\s*자\s*재/.test(t)){r.한전기자재='해당';delete r.한전변전;}
+    // 2026-12-02: 공고문에 '변전기자재' 문구가 없어도(기준서는 별도 첨부) 공사명이 GIS·M.TR·Sh.R·주변압기·분로리액터의
+    //   설치/교체/증설/신설이면 변전기자재 설치공사 기준서로 보고 해당 처리. 단 '변전전기원' 문구가 있으면(변전공사 기준서) 추정하지 않음.
+    else if(!r.한전변전){
+      var _kn=(t.match(/공\s*사\s*명\s*[：:]\s*([^\n]+)/)||[])[1]||'';
+      if(/GIS|M\.?\s*TR|Sh\.?\s*R|주\s*변\s*압\s*기|분\s*로\s*리\s*액\s*터/i.test(_kn)&&/설\s*치|교\s*체|증\s*설|신\s*설/.test(_kn))r.한전기자재='해당';
+    }
     // 2026-11-23: 변전전문자격 요구 — "변압기 1급", "개폐기 2급"(오타 '개패기' 포함)
-    (function(){var g={},m,re=/(변\s*압\s*기|개\s*[폐패]\s*기)\s*(?:분야\s*)?([12])\s*급/g;
-      while((m=re.exec(t))){var k=/변/.test(m[1])?'변압기':'개폐기';var n=+m[2];if(!g[k]||n<g[k])g[k]=n;}
+    (function(){var g={},m,re=/(변\s*압\s*기|개\s*[폐패]\s*기)\s*(?:분야\s*)?([12Ⅰ-Ⅱ]|II|I)\s*급/g; // 2026-12-02: 로마숫자 Ⅰ·Ⅱ(I·II)급도 인식
+      while((m=re.exec(t))){var k=/변/.test(m[1])?'변압기':'개폐기';var n=(m[2]==='Ⅱ'||m[2]==='II'||m[2]==='2')?2:1;if(!g[k]||n<g[k])g[k]=n;}
       var parts=[];if(g.변압기)parts.push('변압기 '+g.변압기+'급');if(g.개폐기)parts.push('개폐기 '+g.개폐기+'급');
       if(parts.length)r.한전전문자격=parts.join(', ');})();
     // 2026-10-27: 사정가격(VAT포함) 추출 — 일반공고 단독 판정의 시공경험 분모. 공고문 "사정가격 : 3,162,335,000원",
