@@ -69,6 +69,17 @@ header nav button.active{background:var(--primary)}
 .bid-del-btn:hover{background:#dc2626;color:#fff}
 .bid-screen-tab-wrap.active-wrap .bid-del-btn{color:#64748b}
 .bid-screen-tab-wrap.search-hit{background:#f59e0b;box-shadow:0 0 0 2px #fbbf24 inset}
+/* 2026-12-02: 업체가 들어간 조합이 모두 '전송' 체크된 화면탭은 초록 배경 (검색 강조가 우선) */
+.bid-screen-tab-wrap.all-sent{background:#16a34a}
+.bid-screen-tab-wrap.all-sent button[data-bid-screen]{color:#fff}
+.bid-screen-tab-wrap.all-sent .bid-del-btn{color:#dcfce7}
+.bid-screen-tab-wrap.all-sent.active-wrap{background:#86efac}
+.bid-screen-tab-wrap.all-sent.active-wrap button[data-bid-screen]{color:#0f172a}
+.bid-screen-tab-wrap.all-sent.active-wrap .bid-del-btn{color:#166534}
+.bid-screen-tab-wrap.all-sent.has-memo:not(.active-wrap) button[data-bid-screen]{color:#fef08a!important}
+.bid-screen-tab-wrap.search-hit.all-sent{background:#f59e0b}
+.bid-screen-tab-wrap.search-hit.all-sent.active-wrap{background:#fde68a}
+.bid-screen-tab-wrap.search-hit.all-sent button[data-bid-screen]{color:#1a1a2e}
 .bid-screen-tab-wrap.search-hit button[data-bid-screen]{color:#1a1a2e;font-weight:700}
 .bid-screen-tab-wrap.search-hit.active-wrap{background:#fde68a}
 #btn-add-bid-screen{flex:0 0 auto;align-self:flex-end;background:#475569;font-weight:700;border-radius:7px 7px 0 0;height:32px;padding:0 12px;border:none;color:#fff;cursor:pointer}
@@ -10602,6 +10613,8 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
     root.appendChild(card);
     card.querySelectorAll('input.money').forEach(attachMoneyHandlers);
   });
+  // 2026-12-02: 조합 변경(업체 추가·비우기·삭제 등) 시 화면탭 '전체 전송' 초록 표시 갱신
+  if(state.bidScreens&&typeof renderBidScreenTabs==='function')renderBidScreenTabs();
 }); }
 
 function updateSlotMath(ci){ return withLegacyDBIfNeeded(function(){
@@ -11515,7 +11528,9 @@ function bind(){
           slbl.parentNode.insertBefore(nt,slbl);
         }
       }
-      save();return;
+      save();
+      if(typeof renderBidScreenTabs==='function')renderBidScreenTabs(); // 2026-12-02: 전체 전송 시 탭 초록 표시 갱신
+      return;
     }
     // 2026-11-20: 비교 조합 — 체크하면 맨 아래(가장 마지막)로, 해제하면 일반 조합의 맨 끝으로
     if(t.classList.contains('combo-cmp-chk')){
@@ -13842,8 +13857,14 @@ function renderBidScreenTabs(){
     else if(lines.length>1)first+=' …';
     return first;
   }
+  // 2026-12-02: 업체가 1개 이상 들어간 조합이 1개 이상 있고, 그 조합이 전부 '전송' 체크면 true (빈 조합은 판정 제외)
+  function _allCombosSent(combos){
+    var used=(combos||[]).filter(function(c){return c&&(c.slots||[]).some(function(sl){return sl&&String(sl.업체명||'').trim();});});
+    return used.length>0&&used.every(function(c){return !!c.전송;});
+  }
   var html='<button type="button" id="btn-add-bid-screen" title="입찰적격판정 화면 추가">＋</button>'+state.bidScreens.map(function(scr,i){
     var isActive=(i===state.activeBidScreenIndex);
+    var _allSent=_allCombosSent(isActive?state.combos:scr.combos);
     var isHit=bidTabSearchMatches.indexOf(i)>=0;
     var delBtn=state.bidScreens.length>1?('<button type="button" class="bid-del-btn" data-bid-del="'+i+'" title="화면 삭제">×</button>'):'';
     var _nm=(scr.bid&&scr.bid.공고명)?esc(scr.bid.공고명):'';
@@ -13853,7 +13874,7 @@ function renderBidScreenTabs(){
     var _memoStyle=_hasMemo?' style="color:#f97316;font-weight:700"':'';
     var _memoLine=_hasMemo?_memoExcerpt(scr.bid.협정메세지):'';
     var _memoTitle=_hasMemo?(_nm?(_memoLine?_nm+' ('+_memoLine+')':_nm):(_memoLine||'메모 있음')):_nm;
-    return '<span class="bid-screen-tab-wrap'+(isActive?' active-wrap':'')+(isHit?' search-hit':'')+(_hasMemo?' has-memo':'')+'"><button data-tab="bid" data-bid-screen="'+i+'"'+(isActive?' class="active"':'')+_memoStyle+(_memoTitle?' title="'+esc(_memoTitle)+'"':'')+'>'+esc(scr.name)+'</button>'+delBtn+'</span>';
+    return '<span class="bid-screen-tab-wrap'+(isActive?' active-wrap':'')+(isHit?' search-hit':'')+(_hasMemo?' has-memo':'')+(_allSent?' all-sent':'')+'"><button data-tab="bid" data-bid-screen="'+i+'"'+(isActive?' class="active"':'')+_memoStyle+(_memoTitle?' title="'+esc(_memoTitle)+'"':'')+'>'+esc(scr.name)+'</button>'+delBtn+'</span>';
   }).join('');
   root.innerHTML=html;
   root.querySelectorAll('button[data-bid-screen]').forEach(function(btn){
