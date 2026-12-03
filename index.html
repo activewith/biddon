@@ -3676,6 +3676,7 @@ function kepcoSoloScore(c,calc){
   var cableReq=!!state.bid.한전케이블,cableOK=!cableReq||hasValidCableQual(c,new Date());
   // 2026-11-23: 변전전문자격(변압기/개폐기 n급) 요구 공고 — 업체등록(자사) 변전 전문 자격 등급이 요구 이상이어야 통과
   var specReq=state.bid.한전전문자격||null,specOK=kepcoSpecOK(c,specReq);
+  var sjReq=state.bid.송전자격||null,sjOK=songjeonOK(c.송전자격,sjReq); // 2026-12-03 가공송전자격(단독이므로 자기 등급으로 판정)
   var need실적점=Math.max(0,Math.round((tier.cap-경영-신인도-변전-동종)*100)/100);
   var need시공=need실적점;
   var needPerf=null,perfImpossible=false;
@@ -3688,8 +3689,8 @@ function kepcoSoloScore(c,calc){
   }
   return{supported:true,tier:tier,S:S,실적:실적,배수:배수,시공:시공,실적점:실적점,perfMax:perfMax,useBjw:useBjw,경영:경영,경영방식:경영방식,fin:fin,credit:cr,
          일자리:일자리,안전:안전,특별:특별,변전:변전,동종:동종,isGJ:isGJ,bjw:bjw,신인도:신인도,합:합,수행:수행,total:total,regionOK:regionOK,gjOK:gjOK,scoreOK:scoreOK,
-         cableReq:cableReq,cableOK:cableOK,specReq:specReq,specOK:specOK,
-         ok:scoreOK&&regionOK&&gjOK&&cableOK&&specOK,need시공:need시공,needPerf:needPerf,perfImpossible:perfImpossible,gj:gj};
+         cableReq:cableReq,cableOK:cableOK,specReq:specReq,specOK:specOK,sjReq:sjReq,sjOK:sjOK,
+         ok:scoreOK&&regionOK&&gjOK&&cableOK&&specOK&&sjOK,need시공:need시공,needPerf:needPerf,perfImpossible:perfImpossible,gj:gj};
 }
 function renderKepcoSolo(calc){
   var root=document.getElementById('kepco-solo');if(!root)return;
@@ -3736,6 +3737,7 @@ function renderKepcoSolo(calc){
     if(!r.regionOK)reasons.push('지역 불일치');
     if(!r.gjOK)reasons.push(r.gj+' 미참여');
     if(r.cableReq&&!r.cableOK)reasons.push('케이블접속 자격 없음');
+    if(r.sjReq&&!r.sjOK)reasons.push('가공송전자격 미달(요구 '+songjeonShort(r.sjReq)+' / 보유 '+(songjeonShort(c.송전자격)||'없음')+')');
     if(r.specReq&&!r.specOK){var _h=c.변전전문자격||{};reasons.push('변전전문자격 미달(요구 '+kepcoSpecLabel(r.specReq)+' / 보유 변압기 '+(Number(_h.변압기)||0)+'·개폐기 '+(Number(_h.개폐기)||0)+'급)');}
     if(r.isGJ&&r.동종<3.5)reasons.push('동종실적 '+TRIMDEC(r.동종)+'/3.5');
     if(r.useBjw&&r.변전<3.5)reasons.push('변전전기원 '+TRIMDEC(r.변전)+'/3.5'+(r.bjw&&r.bjw.평점===0?'(미등록)':''));
@@ -5992,6 +5994,7 @@ function getOneLineSummary(b, c, hideLHNote) {
   // 지자체 30억 미만(jijaTier===1)·철도공단·도로공사(최대지분율 제한 자체가 없음), LH(지분율기준 방식이라 투찰금액 미사용)
   var _showSiPy=!((b.적격기준==='지자체'&&c.jijaTier===1)||b.적격기준==='LH'||b.적격기준==='도로공사'||b.적격기준==='철도공단'||b.적격기준==='한전');
   if(_showSiPy && !(hideLHNote && b.적격기준==='LH')){summary+='/시평>투찰금액*지분율';}
+  if(b.송전자격)summary+='/'+songjeonShort(b.송전자격)+(b.전원자격?'(각각)':''); // 2026-12-03 가공송전자격 — (각각)=구성원 전원, 없으면 1개사 이상
   return summary;
 }
 
@@ -6258,6 +6261,7 @@ function calcSlot(combo,calc){
   else if(지역의무미달)적격사유='지역의무지분 미달 (지역 '+TRIMDEC(지역지분합)+'% / 기준 '+지역의무지분+'%)';
   else if(분담누락)적격사유=필요분담grp?(필요분담grp+'업체 미등록 ('+displayGongjong(calc.공종)+'은 '+필요분담grp+' 슬롯 1개 이상 필요)'):'분담업체 미등록 ('+displayGongjong(calc.공종)+'은 분담 슬롯 1개 이상 필요)';
   else if(분담시평미달)적격사유='분담 시평 부족 (합산 '+FMT_NUM(Math.round(분담시평합산))+' / 제한 '+FMT_NUM(calc.분담시평)+')';
+  else if(calc.적격모듈!==적격기준_한전&&!songjeonComboCheck(ROW).ok)적격사유=songjeonComboCheck(ROW).reason; // 2026-12-03 가공송전자격
   // ── 2026-09-04: 이하 분기는 calc.isLH/isRail/isKEPCO를 다시 확인하는 대신, calcBid()가 b.적격기준
   // 하나로부터 미리 골라둔 calc.적격모듈(그릇, resolveEligibilityModule 참고)을 기준으로 판단한다 —
   // "어느 기관이냐"의 판단 지점을 하나로 모으는 목적일 뿐, 각 모듈의 judge() 인자·판정 로직 자체는
@@ -6281,6 +6285,7 @@ function calcSlot(combo,calc){
     // 하지 않음(2026-08-12 사용자 요청). (적격기준_한전.judge 참고)
     var _kjd=적격기준_한전.judge(합산실적,ROW,calc.한전분담E6,calc.E6,kepcoDamLabel(calc.공종),kepcoMainLabel(calc.공종));
     적격=_kjd.적격;적격사유=_kjd.적격사유;
+    var _sjK=songjeonComboCheck(ROW);if(!_sjK.ok)적격사유+=' · '+_sjK.reason; // 2026-12-03
   } else {
     // ② 실적·시평은 충족하는데 경영상태비율(①) 기준 신인도만 부족한 경우, 감점업체 신용등급이
     //    재무비율보다 유리하면 대체 적용 후 재판정. 대체해도 여전히 미달이면 ①로 원복.
@@ -6476,6 +6481,10 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
     list.forEach(function(c){if(isShareShort(c,grp,calc)){_shortList.push(c);_shortNames.add(c.업체명);}else _keptList.push(c);});
     list=_keptList;
   }
+  // 2026-12-03: 가공송전자격 요구 + 구성원 전원 각각 → 등급 미달 업체는 구분선 아래 [송전미달]로(지역/실적/필요 유형)
+  var _sjShort=[],_sjReqD=state.bid.송전자격,_sjEachD=!!state.bid.전원자격;
+  function _sjLack(c){return !!(_sjReqD&&_sjEachD&&(grp==='지역'||grp==='실적'||grp==='필요')&&!songjeonOK(c.송전자격,_sjReqD));}
+  if(_sjReqD&&_sjEachD){var _sjKeep=[];list.forEach(function(c){if(_sjLack(c))_sjShort.push(c);else _sjKeep.push(c);});list=_sjKeep;}
   // 2026-09-30: 지역업체로 단독입찰이 가능한(감점없음+실적·시평 충족) 업체는 '지역' 유형에서만 노출 — '필요'/'실적' 유형 목록에서는 제외
   // 자사 고정칸(⭐자사)에도 동일하게 적용(사용자 확정 2026-09-30)
   var _지역들S=getRegionList();
@@ -6572,7 +6581,7 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   //   업체만 표시 — list가 이미 그 필터를 통과한 목록이므로 여기서는 is자사로만 한 번 더 거른다.
   var pinnedNames=new Set();
   if(grp==='실적'||grp==='필요'){
-    var pinnedList=((grp==='실적')?state.db.filter(function(c){return c.is자사&&!_isRegionSolo(c);}):list.filter(function(c){return c.is자사;}));
+    var pinnedList=((grp==='실적')?state.db.filter(function(c){return c.is자사&&!_isRegionSolo(c)&&!_sjLack(c);}):list.filter(function(c){return c.is자사;}));
     if(pinnedList.length>0){
       html+='<optgroup label="⭐ 자사">';
       pinnedList.forEach(function(c){html+=makeOpt(c);pinnedNames.add(c.업체명);});
@@ -6665,10 +6674,11 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   // ── 공고문 분석(자동 필터링)으로 검출되지 않은 동일 지역 나머지 업체를 하단에 수동 선택용으로 노출 ──
   var _belowItems=[];
   _shortList.forEach(function(c){_belowItems.push({c:c,reason:'지분미달'});renderedNames.add(c.업체명);});
+  _sjShort.forEach(function(c){if(renderedNames.has(c.업체명))return;_belowItems.push({c:c,reason:'송전미달'});renderedNames.add(c.업체명);});
   if(grp==='지역'){
     var _지역들Full=getRegionList();
     var _fullRegionList=state.db.filter(function(c){return regionMatchCo(_지역들Full,c);});
-    var _remaining=_fullRegionList.filter(function(c){return !renderedNames.has(c.업체명)&&!_shortNames.has(c.업체명);});
+    var _remaining=_fullRegionList.filter(function(c){return !renderedNames.has(c.업체명)&&!_shortNames.has(c.업체명)&&!_sjLack(c);});
     if(_remaining.length>0){
       var _shown2=[];
       _remaining.forEach(function(c){
@@ -8912,6 +8922,28 @@ function songjeonLabel(g){for(var i=0;i<SONGJEON_GRADES.length;i++)if(SONGJEON_G
 function parseSongjeonReq(v){var m=String(v||'').match(/([A-D])\s*급/)||String(v||'').match(/^([A-D])$/);return m?m[1]:null;}
 // 보유 등급이 요구 등급 이상인지 (A가 가장 높음). 요구 없으면 true.
 function songjeonOK(have,req){if(!req)return true;if(!have)return false;return 'ABCD'.indexOf(have)<='ABCD'.indexOf(req);}
+// 짧은 표기: A=6도체 B=4도체 C=복도체 D=단도체 (한줄요약·Func 표시용)
+function songjeonShort(g){return {A:'6도체',B:'4도체',C:'복도체',D:'단도체'}[g]||'';}
+// Func 칸 아래 가공송전자격 표시(요구 등급이 있는 공고 + 업체 입력된 주공종 슬롯만)
+function songjeonFuncBadge(r,isDam){
+  var req=state.bid&&state.bid.송전자격;if(!req||isDam||!(r.업체명||'').trim())return '';
+  var c=songjeonCompany(r.업체명),g=c&&c.송전자격,ok=songjeonOK(g,req);
+  return '<div style="font-size:10px;font-weight:700;margin-top:2px;color:'+(ok?'#15803d':'#dc2626')+'" title="가공송전자격 — 요구 '+songjeonShort(req)+' 이상">'+(g?songjeonShort(g):'자격없음')+(ok?' ✓':' ✗')+'</div>';
+}
+function songjeonCompany(name){var n=String(name||'').trim();if(!n)return null;for(var i=0;i<state.db.length;i++)if(state.db[i].업체명===n)return state.db[i];return null;}
+// 2026-12-03: 조합 가공송전자격 판정 — state.bid.송전자격(요구 등급)이 있을 때만.
+//  전원자격(구성원 전원 각각)=true → 업체가 입력된 주공종 슬롯 전부가 요구 등급 이상이어야 통과
+//  false(한전 등) → 구성원 중 1개사 이상만 요구 등급 이상이면 통과
+function songjeonComboCheck(rows){
+  var req=state.bid&&state.bid.송전자격;if(!req)return{ok:true};
+  var filled=(rows||[]).filter(function(r){return (r.업체명||'').trim()!==''&&!isDamGrp(r.grp);});
+  if(!filled.length)return{ok:true};
+  var bad=filled.filter(function(r){var c=songjeonCompany(r.업체명);return !songjeonOK(c&&c.송전자격,req);}).map(function(r){return (r.업체명||'').trim();});
+  var each=!!state.bid.전원자격;
+  var ok=each?bad.length===0:bad.length<filled.length;
+  return{ok:ok,each:each,bad:bad,req:req,
+    reason:ok?'':('가공송전자격 미달 (요구 '+songjeonShort(req)+' 이상'+(each?'·구성원 전원 각각':'·구성원 중 1개사 이상')+' / 미보유: '+bad.join(', ')+')')};
+}
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
   var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
@@ -10392,11 +10424,11 @@ function renderSlotRow(ci,si,r,calc,forceAllocOn){
     '<td data-cell="'+ci+'-'+si+'-환산시평"'+_kHide+'>'+FMT_NUM(Math.round(r.지분환산시평))+'</td>'+
     '<td data-cell="'+ci+'-'+si+'-신인도가점">'+FMT_REP(r.신인도가점)+'</td>'+
     '<td data-cell="'+ci+'-'+si+'-감점가점">'+FMT_REP(r.감점가점)+'</td>'+
-    (r.FuncNumeric?
+    ((r.FuncNumeric?
       '<td><input type="number" class="rep" step="0.001" data-edit="'+ci+'-'+si+'-Func" value="'+(r.Func!=null&&r.Func!==''?FMT_REP(r.Func):'')+'" placeholder="-" style="width:56px" title="철도기술점수 DB에서 자동 반영된 값 (숫자만 입력 가능)"></td>'
      :(forceAllocOn&&!isDam?
        '<td><input type="text" class="rep" data-edit="'+ci+'-'+si+'-Func" value="'+esc(r.Func!=null?String(r.Func):'')+'" placeholder="예: 30" style="width:56px;background:#ffedd5;border-color:#fdba74" title="강제할당 ON: 이 업체에 명목상 부여할 지분율(%)을 입력하세요. 조합결과TXT·확정메세지에서 \'입력값[실제지분율]\'로 표시됩니다."></td>'
-      :'<td><input type="text" class="rep" data-edit="'+ci+'-'+si+'-Func" value="'+esc(r.Func!=null?String(r.Func):'')+'" placeholder="-" style="width:56px" title="특별 계산점수 · 참고사항 수동 입력 (예: 철도기술점수 총합산점수). 숫자를 입력하면 적격계산에 반영되고, 🚄기술 버튼을 누르면 자동으로 숫자입력 칸으로 전환됩니다."></td>'))+
+      :'<td><input type="text" class="rep" data-edit="'+ci+'-'+si+'-Func" value="'+esc(r.Func!=null?String(r.Func):'')+'" placeholder="-" style="width:56px" title="특별 계산점수 · 참고사항 수동 입력 (예: 철도기술점수 총합산점수). 숫자를 입력하면 적격계산에 반영되고, 🚄기술 버튼을 누르면 자동으로 숫자입력 칸으로 전환됩니다."></td>'))).replace(/<\/td>$/,songjeonFuncBadge(r,isDam)+'</td>')+
     renderEconCell(r)+
     '<td class="c"><button class="btn btn-sm btn-ghost" data-del-slot="'+ci+'-'+si+'" title="슬롯 삭제">×</button></td>'+
     '</tr>';
