@@ -455,7 +455,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
 <main>
   <section id="tab-bid">
     <div class="panel">
-      <h2>1. 공고 입력 <span id="o-공고명-label" style="font-size:12px;font-weight:400;color:#2563eb;margin-left:6px"></span><span id="o-kepco-badge" style="display:none;font-size:11px;font-weight:700;color:#fff;background:#7c3aed;padding:2px 8px;border-radius:10px;margin-left:8px;vertical-align:middle">⚡ 한전적격</span><span id="o-주공정기간" class="main-proc-warn" style="display:none;margin-left:0" title="공고문분석에서 추출한 주공정 작업 예정기간"></span>
+      <h2>1. 공고 입력 <span id="o-공고명-label" style="font-size:12px;font-weight:400;color:#2563eb;margin-left:6px"></span><span id="o-kepco-badge" style="display:none;font-size:11px;font-weight:700;color:#fff;background:#7c3aed;padding:2px 8px;border-radius:10px;margin-left:8px;vertical-align:middle">⚡ 한전적격</span><span id="o-주공정기간" class="main-proc-warn" style="display:none;margin-left:0" title="공고문분석에서 추출한 주공정 작업 예정기간"></span><span id="o-송전자격" style="display:none;font-size:11px;font-weight:700;color:#b45309;background:#fffbeb;border:1px solid #f59e0b;padding:2px 8px;border-radius:10px;margin-left:8px;vertical-align:middle" title="공고문분석에서 추출한 입찰참가자격(가공송전 적격업체 등급)"></span>
         <button class="btn" id="btn-paste-text" title="스캔 PDF 등 직접 추출이 안 될 때 텍스트를 붙여넣어 분석" style="background:#2563eb;color:#fff;border-color:#1d4ed8;margin-left:auto;font-size:11px;padding:3px 10px;font-weight:700">📋 공고문분석(텍스트)</button>
         <button type="button" class="btn btn-toggle-bidinput btn-sm" id="btn-toggle-bidinput" style="font-size:11px;padding:3px 10px;font-weight:700" title="공고 입력 내용을 접거나 펼칩니다">숨기기</button>
       </h2>
@@ -7565,6 +7565,9 @@ function openCompanyModal(idx){
           '<input type="checkbox" id="m-is자사" '+(c.is자사?'checked':'')+'>'+
           '<span class="badge type-자사">자사</span></label>'+
       '</div>'+
+      '<label style="color:#b45309;font-weight:700">한전(송전)</label>'+
+      '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px"><span>가공송전자격</span><span style="color:#9ca3af">|</span>'+
+        '<select id="m-송전자격" style="font-size:13px;padding:2px 6px"><option value="">없음</option>'+SONGJEON_GRADES.map(function(g){return '<option value="'+g[0]+'"'+(c.송전자격===g[0]?' selected':'')+'>'+g[1]+'</option>';}).join('')+'</select></div>'+
       '<label id="m-bjw-label" style="color:#6d28d9;font-weight:700;align-self:start;padding-top:8px'+(c.is자사?'':';display:none')+'">한전(변전)</label>'+
       '<div id="m-bjw-panel"'+(c.is자사?'':' style="display:none"')+'>'+bjsHTML(c.변전전문자격)+bjwPanelHTML(c.변전전기원,idx)+bjcPanelHTML(c.변전케이블접속,c.참고)+'</div>'+
       '<label style="color:#0369a1;font-weight:700">그룹</label>'+
@@ -7811,6 +7814,7 @@ function openCompanyModal(idx){
     if(obj.is임시){if(!(_oldC&&_oldC.is임시))obj.임시지정일=_ymdLocal(new Date());}else{obj.임시지정일='';}
     // 2026-11-20 변전전기원: 자사일 때만 패널 값을 저장. 자사 해제 시 기존 등록값은 그대로 두되 알람·점수에서는 제외(is자사 조건).
     if(obj.is자사){var _bjwV=readBjwPanel();if(_bjwV)obj.변전전기원=_bjwV;var _bjcV=readBjcPanel();if(_bjcV)obj.변전케이블접속=_bjcV;var _bjsV=readBjs();if(_bjsV)obj.변전전문자격=_bjsV;}
+    (function(){var _sj=document.getElementById('m-송전자격');if(_sj)obj.송전자격=_sj.value||'';})(); // 2026-12-03 한전(송전) 가공송전자격 A~D
     if(!obj.업체명){toast('업체명을 입력하세요','bad');return;}
     if(isNew)state.db.push(stampNewCompanyDefaults(obj));
     else state.db[idx]=Object.assign({},state.db[idx],obj);
@@ -8597,6 +8601,21 @@ function extractBidFields(t){
     })();
     delete r.시평제한;delete r.분담시평;
   }
+  // 2026-12-03: 입찰참가자격 — 가공 송전선로 건설공사 적격업체 등급 요구(예: "가공 송전선로 건설공사(복도체 이상) 적격업체")
+  //   A급(6도체) > B급(4도체) > C급(복도체) > D급(단도체). 문서 안에 여러 번 나오면 가장 낮은(완화된) 등급이 아니라 첫 요구를 쓰되 같은 값이면 무시.
+  (function(){
+    var re=/가\s*공\s*송\s*전[^\n]{0,80}?(6\s*도\s*체|4\s*도\s*체|복\s*도\s*체|단\s*도\s*체|[A-DＡ-Ｄ]\s*급)\s*(이\s*상)?/,mm=t.match(re);
+    if(!mm)return;
+    var k=mm[1].replace(/\s+/g,''),g=/6도체|^[AＡ]/.test(k)?'A':/4도체|^[BＢ]/.test(k)?'B':/복도체|^[CＣ]/.test(k)?'C':'D';
+    r.송전자격=songjeonLabel(g)+(mm[2]?' 이상':'');
+  })();
+  // 2026-12-03: 공동계약 — "공동수급체 대표자를 포함한 구성원 전원(지역업체 포함)은 …입찰참가자격을 각각 갖추어야" → 구성원 전원 각각 자격 보유
+  (function(){
+    var mm=t.match(/구\s*성\s*원\s*전\s*원[^\n]{0,120}?(?:입\s*찰\s*참\s*가\s*)?자\s*격[^\n]{0,60}?각\s*각\s*(?:갖|보\s*유|구\s*비)/);
+    if(!mm)return;
+    var mk=mm[0].match(/([가-하])\s*목\s*(?:및|과|,|·)\s*([가-하])\s*목/);
+    r.전원자격='구성원 전원 각각 보유'+(mk?' ('+mk[1]+'·'+mk[2]+'목)':'');
+  })();
   m=t.match(/실적\s*배수\s*[：:\s]?\s*(\d(?:\.\d+)?)\s*배/);
   if(m)r.배수=Number(m[1]);
   _tryKW(t,'배수',r);
@@ -8887,9 +8906,15 @@ function _pdfPlaceholder(k,found){
   if(rec!=null)return '추천: '+TRIMDEC(rec,3);
   return (k==='최소지분율'||k==='지역의무지분'||k==='투찰률')?'예: 10':(k==='구성업체수'?'예: 3':'직접입력');
 }
+// 2026-12-03: 가공송전 적격업체 등급(A급 6도체 > B급 4도체 > C급 복도체 > D급 단도체)
+var SONGJEON_GRADES=[['A','A급(6도체)'],['B','B급(4도체)'],['C','C급(복도체)'],['D','D급(단도체)']];
+function songjeonLabel(g){for(var i=0;i<SONGJEON_GRADES.length;i++)if(SONGJEON_GRADES[i][0]===g)return SONGJEON_GRADES[i][1];return '';}
+function parseSongjeonReq(v){var m=String(v||'').match(/([A-D])\s*급/)||String(v||'').match(/^([A-D])$/);return m?m[1]:null;}
+// 보유 등급이 요구 등급 이상인지 (A가 가장 높음). 요구 없으면 true.
+function songjeonOK(have,req){if(!req)return true;if(!have)return false;return 'ABCD'.indexOf(have)<='ABCD'.indexOf(req);}
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
-  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
+  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
   var root=MODAL_ROOT;
   if(keys.length===0){
     root.innerHTML='<div class="modal-back"><div class="modal" style="min-width:400px">'+
@@ -8952,6 +8977,7 @@ function showPdfResultModal(found,preview){
     if(k==='한전전문자격'){
       return '<input type="text" data-pdf-manual="'+k+'" placeholder="예: 변압기 1급 (또는 개폐기 2급)" style="'+st+'">';
     }
+    if(k==='송전자격'||k==='전원자격')return _sjSelect(k,st);
     if(k==='주공정예정기간'){
       return '<input type="text" data-pdf-manual="'+k+'" placeholder=""예: 2026. 10. 19 ~ 2026. 12. 13" style="'+st+'">';
     }
@@ -8964,12 +8990,19 @@ function showPdfResultModal(found,preview){
   // 기본값(false)일 때는 검출된 항목은 텍스트로만 보여주고, 미검출 항목만 직접입력이 가능함.
   // '✏ 수정' 버튼을 누르면 editMode=true가 되어 검출 여부와 무관하게 모든 항목을 직접 고쳐 쓸 수 있는 입력칸으로 바뀜.
   var editMode=false;
+  // 2026-12-03: 가공송전자격 / 공동수급 구성원 자격 선택칸(검출값이 목록에 없으면 그 값도 선택지로 유지)
+  function _sjSelect(k,st){
+    var cur=String(found[k]||'');
+    var opts=k==='송전자격'?SONGJEON_GRADES.map(function(g){return g[1]+' 이상';}):['구성원 전원 각각 보유','대표사만 보유'];
+    if(cur&&opts.indexOf(cur)<0)opts.unshift(cur);
+    return '<select data-pdf-manual="'+k+'" style="'+st+'"><option value="">직접선택</option>'+opts.map(function(o){return '<option value="'+esc(o)+'"'+(o===cur?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
+  }
   function _syncManualIntoFound(){
     document.querySelectorAll('[data-pdf-manual]').forEach(function(el){
       var k=el.dataset.pdfManual;
       var raw=(el.value||'').trim();
       if(!raw)return;
-      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'){found[k]=raw;}
+      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'){found[k]=raw;}
       else{var num=Number(raw.replace(/,/g,''));if(!isNaN(num))found[k]=num;}
     });
     var _regSel=Array.prototype.map.call(document.querySelectorAll('[data-pdf-region-idx]'),function(e){return e.value.trim();}).filter(Boolean);
@@ -9011,6 +9044,7 @@ function showPdfResultModal(found,preview){
     if(k==='한전전문자격'){
       return '<input type="text" data-pdf-manual="'+k+'" value="'+esc(String(found[k]||''))+'" placeholder="예: 변압기 1급 (또는 개폐기 2급)" style="'+st+'">';
     }
+    if(k==='송전자격'||k==='전원자격')return _sjSelect(k,st);
     if(k==='주공정예정기간'){
       return '<input type="text" data-pdf-manual="'+k+'" value="'+esc(String(found[k]||''))+'" placeholder="예: 2026. 10. 19 ~ 2026. 12. 13" style="'+st+'">';
     }
@@ -9051,6 +9085,8 @@ function showPdfResultModal(found,preview){
   if(found.적격기준==='한전'&&!individualKeys.includes('한전기자재'))individualKeys.push('한전기자재');
   if(found.적격기준==='한전'&&!individualKeys.includes('한전전문자격'))individualKeys.push('한전전문자격');
   if(found.적격기준!=='한전')individualKeys=individualKeys.filter(function(k){return k!=='한전변전'&&k!=='한전케이블'&&k!=='한전기자재'&&k!=='한전전문자격';});
+  // 2026-12-03: 가공송전자격이 검출되면 공동수급 구성원 자격 행도 항상 표시(미검출이면 직접선택)
+  if(found.송전자격&&!individualKeys.includes('전원자격'))individualKeys.push('전원자격');
   function _buildIndividualRows(){
     return individualKeys.map(function(k){
       return '<tr><td style="padding:4px 8px"><input type="checkbox" data-pdf-key="'+k+'"'+(_rowChecked(k)?' checked':'')+'></td>'+
@@ -9233,6 +9269,7 @@ function showPdfResultModal(found,preview){
     if(found.협정마감일_YMD)state.bid.협정마감일_YMD=found.협정마감일_YMD; // 탭 자동삭제 기준일(연도 포함, autoRemoveExpiredBidScreens 참고)
     if(found.한전분담비율)state.bid.한전분담비율=found.한전분담비율; // 참고용 원본 보존
     if(found.적격기준==='한전'&&!found.한전사정가격)state.bid.한전사정가격=null; // 2026-10-27: 새 공고에 사정가격이 없으면 이전 값 해제(추정×1.1로 대체)
+    state.bid.송전자격=null;state.bid.전원자격=false; // 2026-12-03: 새 공고 반영 시 이전 공고의 입찰참가자격 요구 해제(아래 체크된 행만 다시 켬)
     if(found.적격기준==='한전'&&!found.주공정예정기간)state.bid.주공정예정기간=null; // 새 공고에 기간이 없으면 이전 공고의 값이 남지 않도록 해제
     if(found.적격기준==='한전'){state.bid.한전변전가점=false;state.bid.한전케이블=false;state.bid.한전기자재=false;state.bid.한전동종점수={};state.bid.한전전문자격=null;} // 아래 '변전전기원 점수' 행이 체크+해당일 때만 켬(이전 공고 값 해제)
     if(found.적격기준==='한전'){
@@ -9297,6 +9334,8 @@ function showPdfResultModal(found,preview){
       else if(k==='한전변전'){state.bid.한전변전가점=(v==='해당');}
       else if(k==='한전케이블'){state.bid.한전케이블=(v==='해당');}
       else if(k==='한전전문자격'){state.bid.한전전문자격=parseKepcoSpecReq(v);}
+      else if(k==='송전자격'){state.bid.송전자격=parseSongjeonReq(v);}
+      else if(k==='전원자격'){state.bid.전원자격=/전\s*원/.test(String(v));}
       else if(k==='한전기자재'){state.bid.한전기자재=(v==='해당');if(v==='해당')state.bid.한전변전가점=false;}
       else if(k==='한전사정가격'){state.bid.한전사정가격=Number(v)||null;}
       else if(k==='A값'){state.bid.A값=v;var _aEl=$('#in-A값');if(_aEl)_aEl.value=FMT_NUM(v);}
@@ -10886,6 +10925,12 @@ function kepcoPerfEokLineHtml(c,keys){
   }).filter(Boolean).join('+');
   return '<div data-kperf-eokline style="font-size:10px;color:#6b7280;font-weight:600">'+(parts?'('+parts+')':'')+'</div>';
 }
+function updateSongjeonLabel(){
+  var el=document.getElementById('o-송전자격');if(!el)return;
+  var b=state&&state.bid,g=b&&b.송전자격;
+  if(g){el.textContent='가공송전 '+songjeonLabel(g)+' 이상'+(b.전원자격?' · 구성원 전원 각각':'');el.style.display='';}
+  else{el.textContent='';el.style.display='none';}
+}
 function updateMainProcPeriodLabel(){
   var el=document.getElementById('o-주공정기간');if(!el)return;
   var b=state&&state.bid;
@@ -10896,6 +10941,7 @@ function updateMainProcPeriodLabel(){
 function refreshBidStats(){
   try{var _tcS=$('#chk-투찰확인');if(_tcS&&state.bid)_tcS.checked=isBidCheckOn(state.bid);}catch(_e){} // 2026-11-13 투찰알람 자동체크 반영
   try{updateMainProcPeriodLabel();}catch(_e){}
+  try{updateSongjeonLabel();}catch(_e){}
   var c=calcBid();
   updateBaseMultPlaceholders();
   // 배수/투찰률 입력칸이 비어있을 때 실제 내부 적용값(자동값)을 플레이스홀더로 명시
@@ -11406,7 +11452,7 @@ function bind(){
     }
     // ※ 업계평균부채비율/유동비율은 초기화 제외 (공고와 무관한 상시 설정값)
     Object.assign(state.bid,{시평제한:null,분담시평:null,기초금액:null,기초배율:null,추정가격:null,배수:null,투찰률:null,투찰배수:1.02,A값:null,사정률기준:'0',
-      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
+      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
     (function(){var _rm=$('#in-기준월');if(_rm)_rm.value=state.bid._기준월;})(); // 2026-08-27: 공고 초기화 시 기준월도 이번 달로 리셋(재확인 필요)
     refreshDbFixedSelect(); // DB기준 드롭다운도 기본값(갱신후)으로 리셋(사용자 확정)
     (function(){var _gR=$('#in-공종');if(_gR)_gR.value='전기';var _lR=$('#o-공종-label');if(_lR)_lR.textContent='전기';syncAvgRatios('전기');})();
