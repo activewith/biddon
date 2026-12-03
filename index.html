@@ -8618,14 +8618,13 @@ function extractBidFields(t){
     var re=/가\s*공\s*송\s*전[^\n]{0,80}?(6\s*도\s*체|4\s*도\s*체|복\s*도\s*체|단\s*도\s*체|[A-DＡ-Ｄ]\s*급)\s*(이\s*상)?/,mm=t.match(re);
     if(!mm)return;
     var k=mm[1].replace(/\s+/g,''),g=/6도체|^[AＡ]/.test(k)?'A':/4도체|^[BＢ]/.test(k)?'B':/복도체|^[CＣ]/.test(k)?'C':'D';
-    r.송전자격=songjeonLabel(g)+(mm[2]?' 이상':'');
+    r.송전자격=songjeonLabel(g); // 2026-12-03: '이상' 문구 생략(등급 비교는 항상 이상 기준)
   })();
   // 2026-12-03: 공동계약 — "공동수급체 대표자를 포함한 구성원 전원(지역업체 포함)은 …입찰참가자격을 각각 갖추어야" → 구성원 전원 각각 자격 보유
   (function(){
     var mm=t.match(/구\s*성\s*원\s*전\s*원[^\n]{0,120}?(?:입\s*찰\s*참\s*가\s*)?자\s*격[^\n]{0,60}?각\s*각\s*(?:갖|보\s*유|구\s*비)/);
     if(!mm)return;
-    var mk=mm[0].match(/([가-하])\s*목\s*(?:및|과|,|·)\s*([가-하])\s*목/);
-    r.전원자격='구성원 전원 각각 보유'+(mk?' ('+mk[1]+'·'+mk[2]+'목)':'');
+    r.전원자격='구성원 전원 보유';
   })();
   m=t.match(/실적\s*배수\s*[：:\s]?\s*(\d(?:\.\d+)?)\s*배/);
   if(m)r.배수=Number(m[1]);
@@ -8951,7 +8950,7 @@ function songjeonComboCheck(rows){
   var each=!!state.bid.전원자격;
   var ok=each?bad.length===0:bad.length<filled.length;
   return{ok:ok,each:each,bad:bad,req:req,
-    reason:ok?'':('가공송전자격 미달 (요구 '+songjeonShort(req)+' 이상'+(each?'·구성원 전원 각각':'·구성원 중 1개사 이상')+' / 미보유: '+bad.join(', ')+')')};
+    reason:ok?'':('가공송전자격 미달 (요구 '+songjeonShort(req)+' 이상'+(each?'·구성원 전원':'·1개사 이상')+' / 미보유: '+bad.join(', ')+')')};
 }
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
@@ -9034,7 +9033,7 @@ function showPdfResultModal(found,preview){
   // 2026-12-03: 가공송전자격 / 공동수급 구성원 자격 선택칸(검출값이 목록에 없으면 그 값도 선택지로 유지)
   function _sjSelect(k,st){
     var cur=String(found[k]||'');
-    var opts=k==='송전자격'?SONGJEON_GRADES.map(function(g){return g[1]+' 이상';}):['구성원 전원 각각 보유','대표사만 보유'];
+    var opts=k==='송전자격'?SONGJEON_GRADES.map(function(g){return g[1];}):['구성원 전원 보유','1개사 이상 보유'];
     if(cur&&opts.indexOf(cur)<0)opts.unshift(cur);
     return '<select data-pdf-manual="'+k+'" style="'+st+'"><option value="">직접선택</option>'+opts.map(function(o){return '<option value="'+esc(o)+'"'+(o===cur?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
   }
@@ -10969,7 +10968,7 @@ function kepcoPerfEokLineHtml(c,keys){
 function updateSongjeonLabel(){
   var el=document.getElementById('o-송전자격');if(!el)return;
   var b=state&&state.bid,g=b&&b.송전자격;
-  if(g){el.textContent='가공송전 '+songjeonLabel(g)+' 이상'+(b.전원자격?' · 구성원 전원 각각':'');el.style.display='';}
+  if(g){el.textContent='가공송전 '+songjeonLabel(g)+(b.전원자격?' · 구성원 전원':'');el.style.display='';}
   else{el.textContent='';el.style.display='none';}
 }
 function updateMainProcPeriodLabel(){
