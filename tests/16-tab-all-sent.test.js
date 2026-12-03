@@ -1,4 +1,5 @@
-// 2026-12-02: 업체가 들어간 조합이 모두 '전송' 체크되면 화면탭 배경 초록(all-sent). 빈 조합은 판정 제외.
+// 2026-12-02: 업체가 들어간 조합이 모두 '전송' 체크되면 all-sent. 빈 조합은 판정 제외.
+// 2026-12-03: 색 반전 — 전송 미완료(새 탭 포함)는 not-sent(초록), all-sent는 기본색.
 const test = require('node:test');
 const assert = require('node:assert');
 const { loadApp } = require('./helpers/load-app');
@@ -37,4 +38,11 @@ test('조합 변경 후 refreshCombos만 해도 탭 갱신', () => {
   w.eval('state').combos.push(c);
   w.eval('refreshCombos()');
   assert.ok(!wrap().classList.contains('all-sent'));
+});
+
+test('색 반전: 미전송·새 탭은 not-sent(초록), 전송 완료는 not-sent 아님 (2026-12-03)', () => {
+  assert.ok(setup([['A', false]]).wrap().classList.contains('not-sent'));
+  assert.ok(setup([['', false]]).wrap().classList.contains('not-sent'), '업체 없는 새 탭도 초록');
+  const d = setup([['A', true]]).wrap();
+  assert.ok(d.classList.contains('all-sent') && !d.classList.contains('not-sent'));
 });
