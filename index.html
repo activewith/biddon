@@ -545,11 +545,11 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto" title="체크 시 모든 조합의 확정메세지 맨 아래에 최대지분율 계산 근거(시평÷투찰예상=최대지분%)를 표기">
           <input type="checkbox" id="chk-표시최대지분">최대지분
         </label>
-        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 조합결과TXT의 모든 조합 우측에 시평 합산액을 표시">
-          <input type="checkbox" id="chk-표시시평합">시평합
-        </label>
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 조합결과TXT의 모든 조합 우측에 실적 합산액을 표시">
           <input type="checkbox" id="chk-표시실적합">실적합
+        </label>
+        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 조합결과TXT의 모든 조합 우측에 시평 합산액을 표시">
+          <input type="checkbox" id="chk-표시시평합">시평합
         </label>
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 모든 조합의 확정메세지 메모칸에 현재 적격기준(설정>공고/적격>적격(발주처)메모에 등록한 안내(URL))을 채워 넣습니다. 해제하면 그 메모칸을 비웁니다(단, 해당 조합의 개별표시가 켜져 있으면 유지)">
           <input type="checkbox" id="chk-표시안내URL">안내(URL)
@@ -4102,6 +4102,26 @@ function formatDedNote(absStr){
   return tpl.replace(/-?N/g,absStr);
 }
 // 2026-11-17: 감점 멘트 삽입 위치 설정 — 조합결과TXT(기본 체크) / 확정메세지(기본 해제)
+// 2026-12-04: 실적합/시평합 개별 체크 자동화 — 합산실적(시평)이 실적제한(시평제한)의 (1+여유비율) 미만이면
+// 그 조합의 개별 체크(combo.표시실적합/표시시평합)를 자동으로 켜고, 여유가 충분하면 끈다.
+// 사용자가 그 조합의 체크박스를 직접 누르면(combo.표시실적합수동/표시시평합수동=true) 그 칸은 자동 대상에서 제외(비우기 시 해제).
+// 설정>조합>실적합/시평합 자동체크 (state.settings.autoSumChk 기본 켜짐, autoSumMarginPct 기본 10%). 한전·업체 미입력 조합은 제외.
+var DEFAULT_AUTO_SUM_MARGIN=10;
+function autoSumMarginPct(){var v=Number((state.settings||{}).autoSumMarginPct);return (isFinite(v)&&v>=0)?v:DEFAULT_AUTO_SUM_MARGIN;}
+function autoSumEnabled(){return (state.settings||{}).autoSumChk!==false;}
+function applyAutoSumChecks(combo,cc,r){
+  if(!combo||!cc||!r||!autoSumEnabled()||cc.isKEPCO)return false;
+  var m=1+autoSumMarginPct()/100,ch=false;
+  if(!combo.표시실적합수동){
+    var j=r.used>0&&cc.E6>0&&(r.합산실적||0)<cc.E6*m;
+    if(!!combo.표시실적합!==j){combo.표시실적합=j;ch=true;}
+  }
+  if(!combo.표시시평합수동){
+    var sp=r.used>0&&cc.E3!=null&&cc.E3>0&&(r.합산시평||0)<cc.E3*m;
+    if(!!combo.표시시평합!==sp){combo.표시시평합=sp;ch=true;}
+  }
+  return ch;
+}
 function dedNoteEnabledFor(where){
   var st=state.settings||{};
   if(where==='confirm')return st.dedNoteInConfirm===true;
@@ -9543,6 +9563,7 @@ function exportCombosText(){ return withLegacyDBIfNeeded(function(){
   }
   state.combos.forEach(function(combo,_ctCi){
     var r=calcSlot(combo,c);
+    applyAutoSumChecks(combo,comboCalcFor(combo,c),calcSlot(combo,comboCalcFor(combo,c))); // 2026-12-04 자동체크 최신화
     var active=r.ROW.filter(function(row){return(row.업체명||'').trim()!=='';});
     if(!active.length)return;
     var _seenInCombo={};
@@ -10576,10 +10597,12 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
   var _sumEl=document.getElementById('combo-summary');
   if(_sumEl){var _sumTxt=getOneLineSummary(state.bid,calc);_sumEl.innerHTML=_sumTxt;_sumEl.title=_sumEl.textContent;}
   root.innerHTML='';
+  var _autoSumChanged=false;
   state.combos.forEach(function(combo,ci){
     var b=state.bid;var c=calc;
     var comboCalc=comboCalcFor(combo,calc);
     var result=calcSlot(combo,comboCalc);
+    if(applyAutoSumChecks(combo,comboCalc,result))_autoSumChanged=true; // 2026-12-04 실적합/시평합 자동체크
     // 2026-08-06: LH 강제할당 — 지분율 합계가 100% 미만일 때만 "점수계산"을 배경에서 계산해 버튼 색으로
     // 알려준다: 95점 이상=초록(강제할당 버튼도 이때만 활성화), 미달=빨강. 지분율 합계가 100%면(정상)
     // 게이트 판정(result.적격)을 그대로 신뢰하면 되므로 버튼은 원래 색(보라)을 유지한다.
@@ -10651,12 +10674,12 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
           (comboCalc.isKEPCO?'':'<label class="small" style="display:flex;align-items:center;gap:2px;cursor:pointer" title="체크 시 이 조합만 확정메세지 맨 아래에 최대지분율 계산 근거를 표기(전체표시와 무관하게 적용)">'+
             '<input type="checkbox" class="combo-maxshare-chk" data-ci="'+ci+'"'+(combo.표시최대지분?' checked':'')+'>최대지분'+
           '</label>')+
-          (comboCalc.isKEPCO?'':'<label class="small" style="display:flex;align-items:center;gap:2px;cursor:pointer" title="체크 시 이 조합만 조합결과TXT에 시평 합산액을 표시(전체표시와 무관하게 적용)">'+
-            '<input type="checkbox" class="combo-sipyung-chk" data-ci="'+ci+'"'+(combo.표시시평합?' checked':'')+'>시평합'+
-          '</label>')+
           '<label class="small" style="display:flex;align-items:center;gap:2px;cursor:pointer" title="체크 시 이 조합만 조합결과TXT에 실적 합산액을 표시(전체표시와 무관하게 적용)">'+
             '<input type="checkbox" class="combo-jeoksum-chk" data-ci="'+ci+'"'+(combo.표시실적합?' checked':'')+'>실적합'+
           '</label>'+
+          (comboCalc.isKEPCO?'':'<label class="small" style="display:flex;align-items:center;gap:2px;cursor:pointer" title="체크 시 이 조합만 조합결과TXT에 시평 합산액을 표시(전체표시와 무관하게 적용)">'+
+            '<input type="checkbox" class="combo-sipyung-chk" data-ci="'+ci+'"'+(combo.표시시평합?' checked':'')+'>시평합'+
+          '</label>')+
           '<label class="small" style="display:flex;align-items:center;gap:2px;cursor:pointer" title="체크 시 이 조합의 확정메세지 메모칸에 현재 적격기준의 안내(URL)을 채워 넣습니다(이 조합에만 적용, 전체표시와 무관). 해제하면 메모칸을 비웁니다(단, 전체표시가 켜져 있으면 유지)">'+
             '<input type="checkbox" class="combo-guideurl-chk" data-ci="'+ci+'"'+(combo.표시안내URL?' checked':'')+'>안내(URL)'+
           '</label>'+
@@ -10695,6 +10718,7 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
     root.appendChild(card);
     card.querySelectorAll('input.money').forEach(attachMoneyHandlers);
   });
+  if(_autoSumChanged)save();
   // 2026-12-02: 조합 변경(업체 추가·비우기·삭제 등) 시 화면탭 '전체 전송' 초록 표시 갱신
   if(state.bidScreens&&typeof renderBidScreenTabs==='function')renderBidScreenTabs();
 }); }
@@ -10746,6 +10770,12 @@ function updateSlotMath(ci){ return withLegacyDBIfNeeded(function(){
   var _시평미달2=!comboCalc.isKEPCO&&comboCalc.E3!=null&&result.합산시평<=comboCalc.E3;
   var _분담시평미달2=result.used>0&&comboCalc.분담시평!=null&&comboCalc.분담시평>0&&(result.분담시평합산||0)<=comboCalc.분담시평;
   var _es2=card.querySelector('[data-stat="합산실적2"]');if(_es2)_es2.className=_실적미달2?'bad-text':'';
+  // 2026-12-04: 실적합/시평합 자동체크 — 입력값 변경 시 여유비율 재판정 후 체크박스 동기화
+  if(applyAutoSumChecks(combo,comboCalc,result)){
+    var _acj=card.querySelector('.combo-jeoksum-chk');if(_acj)_acj.checked=!!combo.표시실적합;
+    var _acs=card.querySelector('.combo-sipyung-chk');if(_acs)_acs.checked=!!combo.표시시평합;
+    save();
+  }
   var _js2=card.querySelector('[data-stat="합산시평2"]');if(_js2)_js2.className=_시평미달2?'bad-text':'';
   var _bs2=card.querySelector('[data-stat="분담시평합산"]');if(_bs2)_bs2.className=_분담시평미달2?'bad-text':'';
   var sf=card.querySelector('[data-scorefoot]');
@@ -11592,10 +11622,10 @@ function bind(){
     var t=e.target;
     // 조합별 실적합/시평합 개별표시 체크박스 — 이 조합에서만 조합결과TXT에 합산액을 표시(전체표시 체크와는 OR 조건)
     if(t.classList.contains('combo-jeoksum-chk')){
-      state.combos[Number(t.dataset.ci)].표시실적합=t.checked;save();return;
+      state.combos[Number(t.dataset.ci)].표시실적합=t.checked;state.combos[Number(t.dataset.ci)].표시실적합수동=true;save();return; // 직접 누르면 자동체크 대상에서 제외
     }
     if(t.classList.contains('combo-sipyung-chk')){
-      state.combos[Number(t.dataset.ci)].표시시평합=t.checked;save();return;
+      state.combos[Number(t.dataset.ci)].표시시평합=t.checked;state.combos[Number(t.dataset.ci)].표시시평합수동=true;save();return;
     }
     if(t.classList.contains('combo-maxshare-chk')){
       state.combos[Number(t.dataset.ci)].표시최대지분=t.checked;save();return;
@@ -12214,6 +12244,19 @@ function bind(){
               '지자체 30억 미만·철도공단·한전 공고는 최대지분율 제한 없이 약정지분율/기본지분율을 그대로 입력합니다.'+
             '</div>'+
             '<div style="margin-top:16px;padding-top:14px;border-top:1px dashed #e5e7eb">'+
+              '<div style="font-weight:700;font-size:13px;color:#1e293b;margin-bottom:10px">📏 실적합/시평합 자동체크</div>'+
+              '<div style="font-size:12px;color:#374151;font-weight:600;display:flex;align-items:center;gap:10px;flex-wrap:wrap">'+
+                '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer"><input type="checkbox" id="chk-autoSumChk">사용</label>'+
+                '<label style="display:inline-flex;align-items:center;gap:6px">여유비율'+
+                  '<input type="number" id="in-autoSumMargin" step="1" min="0" max="100" style="width:60px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-size:12px;text-align:right;font-family:inherit">% 미만'+
+                '</label>'+
+              '</div>'+
+              '<div style="font-size:11px;color:#6b7280;margin-top:8px;line-height:1.6">'+
+                '※ 조합의 합산실적이 실적제한×(1+여유비율) 미만이면 그 조합의 <b>실적합</b>을, 합산시평이 시평제한×(1+여유비율) 미만이면 <b>시평합</b>을 자동으로 체크합니다(여유가 생기면 자동 해제). 제한값이 없거나 업체가 없는 조합·한전은 제외.<br>'+
+                '조합의 체크박스를 직접 누르면 그 칸은 자동체크에서 빠지고, 그 조합을 <b>비우기</b>하면 다시 자동으로 돌아옵니다. 예: 여유비율 10% · 실적제한 23.2억 → 합산실적 25.5억 미만이면 체크.'+
+              '</div>'+
+            '</div>'+
+            '<div style="margin-top:16px;padding-top:14px;border-top:1px dashed #e5e7eb">'+
               '<div style="font-weight:700;font-size:13px;color:#1e293b;margin-bottom:10px">⚠️ 감점 조합</div>'+
               '<label style="font-size:12px;color:#374151;font-weight:600;display:flex;align-items:center;gap:6px;flex-wrap:wrap">참고 멘트'+
                 '<input type="text" id="in-dedNoteTpl" maxlength="60" style="width:260px;padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-family:inherit">'+
@@ -12583,6 +12626,12 @@ function bind(){
           save();
         });
       }
+      // 2026-12-04 실적합/시평합 자동체크 설정 (조합 탭, 전체 계정 공통)
+      (function(){
+        var ce=document.getElementById('chk-autoSumChk'),me=document.getElementById('in-autoSumMargin');
+        if(ce){ce.checked=autoSumEnabled();ce.addEventListener('change',function(){state.settings.autoSumChk=ce.checked;save();refreshCombos();});}
+        if(me){me.value=autoSumMarginPct();me.addEventListener('change',function(){var v=Number(me.value);if(me.value===''||!isFinite(v)||v<0)v=DEFAULT_AUTO_SUM_MARGIN;v=Math.min(100,v);me.value=v;state.settings.autoSumMarginPct=v;save();refreshCombos();});}
+      })();
       // 감점 조합 참고 멘트 (조합 탭, 전체 계정 공통 — state.settings.dedNoteTpl)
       (function(){
         var el=document.getElementById('in-dedNoteTpl');if(!el)return;
