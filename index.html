@@ -3120,8 +3120,8 @@ function parseCreditRating(str){
 // 별표10 신용평가 점수 (전문건설사업자 기준)
 function creditGradeScore(grade){
   if(!grade)return 0;
-  var g=grade.toUpperCase();
-  if(['AAA','AA+','AA','AA-','A+','A','A-','BBB+','BBB','BBB-','BB+','BB','BB0'].indexOf(g)>=0)return 35.0;
+  var g=grade.toUpperCase().replace(/^([A-Z]+)0$/,'$1'); // 2026-12-07: A0·BBB0·AA0 등 '0' 표기도 같은 등급(BB0 이상 35점) — 기존엔 BB0만 인식해 BBB0·A0가 30점으로 잘못 처리됨
+  if(['AAA','AA+','AA','AA-','A+','A','A-','BBB+','BBB','BBB-','BB+','BB'].indexOf(g)>=0)return 35.0;
   if(g==='BB-')return 34.5;
   if(['B+','B','B0','B-'].indexOf(g)>=0)return 34.0;
   return 30.0; // CCC+이하, CC, C, D
@@ -3824,8 +3824,8 @@ function mndSoloTier(E5){
 function mndCreditScore(c){
   var cr=parseCreditRating(c.신용평가||'');
   if(!cr||!cr.isValid)return null;
-  var g=cr.grade,base,g0=g.replace(/0$/,''); // A0·BBB0·BB0처럼 '0' 표기도 같은 등급으로 처리
-  if(['AAA','AA+','AA','AA-','A+','A','A-','BBB+','BBB','BBB-','BB+','BB'].indexOf(g0)>=0)base=35;else if(g==='BB-')base=34.1;else if(['B+','B','B0','B-'].indexOf(g)>=0)base=33.3;else base=30;
+  var g=cr.grade,base;
+  if(creditGradeScore(g)>=35)base=35;else if(g==='BB-')base=34.1;else if(['B+','B','B0','B-'].indexOf(g)>=0)base=33.3;else base=30;
   return{score:Math.round(base*15/35*10)/10,grade:g,base:base};
 }
 function mndFinScore(c,tier,gj){

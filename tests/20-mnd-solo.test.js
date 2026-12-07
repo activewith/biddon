@@ -62,3 +62,9 @@ test('렌더: 국방부일 때만 패널 표시', () => {
   ev(`state.bid.적격기준='조달청';renderMndSolo(calcBid());`);
   assert.strictEqual(el.style.display, 'none');
 });
+test('creditGradeScore: BB0 이상은 0 표기 포함 35점 (BBB0·A0·AA0)', () => {
+  for (const g of ['BBB0','A0','AA0','BB0','BB+','A+','BBB-']) assert.strictEqual(ev(`creditGradeScore('${g}')`), 35, g);
+  assert.strictEqual(ev(`creditGradeScore('BB-')`), 34.5);
+  assert.strictEqual(ev(`creditGradeScore('B0')`), 34);
+  assert.strictEqual(ev(`creditGradeScore('CCC')`), 30);
+});
