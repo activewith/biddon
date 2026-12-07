@@ -68,3 +68,12 @@ test('creditGradeScore: BB0 이상은 0 표기 포함 35점 (BBB0·A0·AA0)', ()
   assert.strictEqual(ev(`creditGradeScore('B0')`), 34);
   assert.strictEqual(ev(`creditGradeScore('CCC')`), 30);
 });
+test('공고문분석 모달: 국방부는 지역의무지분·최소지분율·구성업체수 없이 반영 버튼 활성', () => {
+  ev(`showPdfResultModal({공사명:'병원 전기공사',공종:'전기',지역선택:['전국'],추정가격:4505605454,기초금액:4858986270,적격기준:'국방부',투찰률:88.745,A값:295759672})`);
+  const d = w.document;
+  for (const k of ['지역의무지분','최소지분율','구성업체수']) assert.strictEqual(d.querySelector(`[data-pdf-key="${k}"]`), null, k);
+  assert.strictEqual(d.getElementById('m-apply-pdf').disabled, false);
+  ev(`showPdfResultModal({공사명:'x',공종:'전기',지역선택:['대전'],추정가격:2e9,기초금액:2.2e9,적격기준:'조달청',투찰률:88.745,A값:1})`);
+  assert.notStrictEqual(d.querySelector('[data-pdf-key="최소지분율"]'), null);
+  assert.strictEqual(d.getElementById('m-apply-pdf').disabled, true);
+});
