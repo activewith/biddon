@@ -2456,14 +2456,22 @@ function updateRailGroupInfo(){
     return;
   }
   if(_ttl)_ttl.innerHTML='🚄 철도공단 기술점수(경력기술자) 배점기준 <span style="font-weight:400;color:#6b7280">— 추정가격 기준 자동 표시</span>';
+  // 2026-12-09: 기술자 요구 여부 — 공고문분석 개별항목 '기술자 요구'로 설정, 여기서 직접 바꿀 수도 있음
+  var _req=state.bid.기술자요구,_reqOn=railTechRequired(state.bid);
+  var _reqHtml='<div style="margin-bottom:3px"><label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-weight:700">'+
+    '<input type="checkbox" id="in-rail기술자요구"'+(_reqOn?' checked':'')+'> 기술자 요구</label> '+
+    (_reqOn
+      ?'<span style="color:#1e3a8a">'+(typeof _req==='string'&&_req?esc(_req):'(내용 미지정)')+' — 기술점수 평가</span>'
+      :'<span style="color:#6b7280">없음 — 기술점수 평가 제외(5점 만점 처리)</span>')+'</div>';
+  if(!_reqOn){el.innerHTML=_reqHtml;return;}
   var table=railTechGradeTable(추정가격);
   if(!table){
-    el.innerHTML=(추정가격==null||추정가격==='')
+    el.innerHTML=_reqHtml+((추정가격==null||추정가격==='')
       ?'추정가격을 입력하면 해당 구간의 배점 기준이 표시됩니다.'
-      :'<span style="color:#dc2626">현재 추정가격(3억 미만 또는 100억 이상) 구간의 기준은 확인되지 않았습니다. 공고문을 직접 확인하세요.</span>';
+      :'<span style="color:#dc2626">현재 추정가격(3억 미만 또는 100억 이상) 구간의 기준은 확인되지 않았습니다. 공고문을 직접 확인하세요.</span>');
     return;
   }
-  el.innerHTML='<b>['+table.tier+']</b> &nbsp; '+table.rows.map(function(r){
+  el.innerHTML=_reqHtml+'<b>['+table.tier+']</b> &nbsp; '+table.rows.map(function(r){
     return '<span style="display:inline-block;margin-right:10px">'+r.g+'. '+r.min+'점 이상 → <b>'+r.pt.toFixed(1)+'점</b></span>';
   }).join('')+'<div style="font-size:10px;color:#6b7280;margin-top:2px">경력기술자 합산점수(조합 슬롯 Func×지분율 합계) 기준 · 미달 시 0점</div>';
 }
@@ -2584,6 +2592,8 @@ function railTierFor(calc){
   } else {
     t.소방=false;
     t.실적기준금액=(Number(calc.E5)||0)*t.실적N;
+    // 2026-12-09: 공고문에 기술자 요구가 없으면 기술능력평가(경력기술자) 대상 아님 → 기술배점 만점 처리
+    t.기술면제=(calc&&calc.railTechReq===false);
   }
   return t;
 }
@@ -2616,7 +2626,7 @@ function railSoloScore(c,calc){
   var rtEntry=tier.소방?null:(state.railTechDB||[]).find(function(e){return NFC(e.업체명)===NFC(c.업체명||'');});
   var funcVal=rtEntry?railTechCompanyTotal(rtEntry):0;
   var rt=tier.소방?null:railTechRatingFromScore(funcVal,calc.E5); // 별표5(소방): 기술능력평가 제외
-  var rail기술점수=rt?rt.point:0;
+  var rail기술점수=tier.기술면제?tier.기술배점:(rt?rt.point:0);
   var eff=getEffectiveDeduction(c,calc);
   var rail경영상태점수=Math.max(0,tier.경영배점-eff.value);
   var srType=calc.is50억?'철도6':'철도7A';
@@ -3471,7 +3481,7 @@ const 적격기준_철도공단 = {
     var rail실적계수=_rps.계수;
     var rail실적점수=_rps.점수;
     var rail기술등급정보=railTier.소방?null:railTechRatingFromScore(기술점수합계,E5);
-    var rail기술점수=rail기술등급정보?rail기술등급정보.point:0;
+    var rail기술점수=railTier.기술면제?railTier.기술배점:(rail기술등급정보?rail기술등급정보.point:0); // 2026-12-09: 기술자 요구 없음 → 만점
     var rail경영상태점수=Math.max(0,railTier.경영배점-감점환산);
     var rail신인도점수=Math.max(-railTier.신인도한도,Math.min(railTier.신인도한도,신인도환산));
     var rail시공계획점수=railTier.시공계획적용?railTier.시공계획:0; // 2026-09-23: 50억 미만(T2/T3)은 별표3상 평가 제외 → 0점, 50억 이상(T1)만 20점 고정
@@ -3495,7 +3505,7 @@ const 적격기준_철도공단 = {
       }
     }
     var 적격사유=적격?'적격 ('+rail총점.toFixed(2)+'점)':'부적격 ('+rail총점.toFixed(2)+'점 / 95점 미달)';
-    var railData={rail티어:railTier.tier,rail티어명:railTier.label,rail실적점수:rail실적점수,rail기술점수:rail기술점수,rail기술등급:(rail기술등급정보&&rail기술등급정보.grade)||null,rail경영상태점수:rail경영상태점수,rail신인도점수:rail신인도점수,rail시공계획점수:rail시공계획점수,rail시공계획적용:railTier.시공계획적용,rail가격점수:rail가격점수,rail가격비율:rail가격비율,rail총점:rail총점,rail소방:!!railTier.소방,rail실적계수:rail실적계수,rail실적기준금액:railTier.실적기준금액,rail실적N:railTier.실적N};
+    var railData={rail티어:railTier.tier,rail티어명:railTier.label,rail실적점수:rail실적점수,rail기술점수:rail기술점수,rail기술등급:(rail기술등급정보&&rail기술등급정보.grade)||null,rail경영상태점수:rail경영상태점수,rail신인도점수:rail신인도점수,rail시공계획점수:rail시공계획점수,rail시공계획적용:railTier.시공계획적용,rail가격점수:rail가격점수,rail가격비율:rail가격비율,rail총점:rail총점,rail소방:!!railTier.소방,rail기술면제:!!railTier.기술면제,rail실적계수:rail실적계수,rail실적기준금액:railTier.실적기준금액,rail실적N:railTier.실적N};
     return{적격:적격,적격사유:적격사유,감점환산:감점환산,순신인도:순신인도,railData:railData};
   }
 };
@@ -6020,7 +6030,7 @@ function calcBid(){
     });
   }
   return{E3:E3,분담시평:분담시평,E4_eff:E4_eff,E5:E5,H4:H4,H6:H6,H7:H7,D7:D7,E6:E6,E7:E7,A값:A값,예정가격:예정가격,
-         is50억:E5>=LIMIT_50,isJija:isJija,jijaTier:jijaTier,use3yr:use3yr,isLH:isLH,lh지분율기준:lh지분율기준,품질평가점수:품질평가점수,isDoRo:isDoRo,isKW:isKW,isRail:isRail,isKEPCO:isKEPCO,isMND:(b.적격기준==='국방부'),is10억:is10억,한전분담E6:한전분담E6,적격기준방식:b.적격기준,적격모듈:resolveEligibilityModule(b.적격기준),공종:normGongjong(state.bid.공종)||'전기',
+         is50억:E5>=LIMIT_50,isJija:isJija,jijaTier:jijaTier,use3yr:use3yr,isLH:isLH,lh지분율기준:lh지분율기준,품질평가점수:품질평가점수,isDoRo:isDoRo,isKW:isKW,isRail:isRail,railTechReq:railTechRequired(b),isKEPCO:isKEPCO,isMND:(b.적격기준==='국방부'),is10억:is10억,한전분담E6:한전분담E6,적격기준방식:b.적격기준,적격모듈:resolveEligibilityModule(b.적격기준),공종:normGongjong(state.bid.공종)||'전기',
          auto배수:auto배수,auto투찰률:auto투찰률};
 }
 
@@ -6143,7 +6153,7 @@ function getOneLineSummary(b, c, hideLHNote) {
   parts.push(실적str);
   if(b.적격기준==='LH'&&b.lh지분율기준!=null&&Number(b.lh지분율기준)>0){var _지억=Math.ceil(Number(b.lh지분율기준)/10000000)/10;parts.push('지분기준'+_지억.toFixed(1)+'억');}
   parts.push(구성str);
-  if(b.적격기준==='철도공단'){
+  if(b.적격기준==='철도공단'&&railTechRequired(b)&&!railIsFire(b.공종)){
     var _rtSum=railTechGradeTable(c.E5);
     if(_rtSum&&_rtSum.rows&&_rtSum.rows[0])parts.push('기술'+_rtSum.rows[0].min+'점');
   }
@@ -6217,7 +6227,7 @@ function getEligibilityChecklist(b, c, damLabel, forceScoreInfo, lhGapInfo) {
   if(시평str)lines.push(시평str);
   lines.push(실적str);
   if(lhGap부족.indexOf('순신인도')!==-1)lines.push('순신인도 '+TRIM3(lhGapInfo.순신인도));
-  if(b.적격기준==='철도공단'){
+  if(b.적격기준==='철도공단'&&railTechRequired(b)&&!railIsFire(b.공종)){
     var _rtChk=railTechGradeTable(c.E5);
     if(_rtChk&&_rtChk.rows&&_rtChk.rows[0])lines.push('기술 '+_rtChk.rows[0].min+'점');
   }
@@ -8367,6 +8377,30 @@ function _detectCustomInstitution(t){
   for(var k=0;k<issuerLines.length;k++)for(var q=0;q<pats.length;q++)if(pats[q].re.test(issuerLines[k]))return pats[q].name;
   return null;
 }
+// 2026-12-09: 공고문 텍스트에서 기술자 요구 문구 추출 → '분야, 등급, 경력N년' (분야·경력은 있을 때만). 없으면 ''.
+function parseTechReqText(t){
+  var lines=String(t||'').split(/\n/);
+  var reTech=/((?:전\s*기|정\s*보\s*통\s*신|통\s*신|소\s*방|철\s*도|신\s*호|토\s*목|건\s*축|기\s*계)?\s*(?:공\s*사\s*)?기\s*술\s*자)/;
+  function pick(line){
+    var mt=line.match(reTech);if(!mt)return '';
+    var seg=line.slice(mt.index);
+    var g=seg.match(/(특|고|중|초)\s*급/),y=seg.match(/경\s*력\s*(\d{1,2})\s*년/);
+    if(!g&&!y)return '';
+    var f=mt[1].replace(/\s+/g,'').replace(/공사?기술자$|기술자$/,'');
+    var out=[];if(f)out.push(f);if(g)out.push(g[1]+'급');if(y)out.push(y[1]+'년');
+    return out.join(', ');
+  }
+  var i,l,v;
+  for(i=0;i<lines.length;i++){l=lines[i];
+    if(/기\s*술\s*자[^\n]{0,80}요\s*구\s*되\s*는/.test(l)&&!/현\s*장\s*대\s*리\s*인/.test(l)){v=pick(l);if(v)return v;}}
+  for(i=0;i<lines.length;i++){l=lines[i];
+    if(/현\s*장\s*대\s*리\s*인/.test(l))continue;
+    if(/기\s*술\s*자/.test(l)&&/(특|고|중|초)\s*급/.test(l)&&/요\s*구|보\s*유/.test(l)){v=pick(l);if(v)return v;}}
+  return '';
+}
+// 철도공단 기술점수 평가 여부 — state.bid.기술자요구: false=요구 없음(평가 제외·만점 처리), 문자열=요구 있음,
+// null/undefined=미지정(2026-12-09 이전 저장 화면 등) → 기존과 같이 평가.
+function railTechRequired(b){b=b||state.bid||{};return b.기술자요구!==false;}
 function extractBidFields(t){
   var r={};var m;
   // ── LH 사전 감지: 시평제한 파싱 등에서 분기 활용 ──────────────────
@@ -8794,6 +8828,12 @@ function extractBidFields(t){
     if(!mm)return;
     r.전원자격='구성원 전원 보유';
   })();
+  // 2026-12-09: 기술자 요구 — 예) "전기기술자(초급 기술자 이상, 경력 3년 이상)가 요구되는 공사입니다."
+  //   → '전기, 초급, 3년'. 1순위: "…기술자(…)가 요구되는 공사" 문장. 2순위: 같은 줄에 기술자+등급(초·중·고·특급)+요구/보유가 있는 줄
+  //   (현장대리인 배치 조항은 모든 공고에 흔하므로 제외). 철도공단은 이 값이 있을 때만 기술점수(경력기술자)를 평가한다.
+  (function(){
+    var v=parseTechReqText(t);if(v)r.기술자요구=v;
+  })();
   m=t.match(/실적\s*배수\s*[：:\s]?\s*(\d(?:\.\d+)?)\s*배/);
   if(m)r.배수=Number(m[1]);
   _tryKW(t,'배수',r);
@@ -9122,7 +9162,7 @@ function songjeonComboCheck(rows){
 }
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
-  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
+  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',기술자요구:'기술자 요구',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
   var root=MODAL_ROOT;
   if(keys.length===0){
     root.innerHTML='<div class="modal-back"><div class="modal" style="min-width:400px">'+
@@ -9187,6 +9227,9 @@ function showPdfResultModal(found,preview){
       return '<input type="text" data-pdf-manual="'+k+'" placeholder="예: 변압기 1급 (또는 개폐기 2급)" style="'+st+'">';
     }
     if(k==='송전자격'||k==='전원자격')return _sjSelect(k,st);
+    if(k==='기술자요구'){
+      return '<input type="text" data-pdf-manual="'+k+'" placeholder="미검출 — 예: 전기, 초급, 3년 (비우면 요구 없음)" style="'+st+'">';
+    }
     if(k==='주공정예정기간'){
       return '<input type="text" data-pdf-manual="'+k+'" placeholder=""예: 2026. 10. 19 ~ 2026. 12. 13" style="'+st+'">';
     }
@@ -9211,7 +9254,7 @@ function showPdfResultModal(found,preview){
       var k=el.dataset.pdfManual;
       var raw=(el.value||'').trim();
       if(!raw)return;
-      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'){found[k]=raw;}
+      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'||k==='기술자요구'){found[k]=raw;}
       else{var num=Number(raw.replace(/,/g,''));if(!isNaN(num))found[k]=num;}
     });
     var _regSel=Array.prototype.map.call(document.querySelectorAll('[data-pdf-region-idx]'),function(e){return e.value.trim();}).filter(Boolean);
@@ -9254,6 +9297,9 @@ function showPdfResultModal(found,preview){
       return '<input type="text" data-pdf-manual="'+k+'" value="'+esc(String(found[k]||''))+'" placeholder="예: 변압기 1급 (또는 개폐기 2급)" style="'+st+'">';
     }
     if(k==='송전자격'||k==='전원자격')return _sjSelect(k,st);
+    if(k==='기술자요구'){
+      return '<input type="text" data-pdf-manual="'+k+'" value="'+esc(String(found[k]||''))+'" placeholder="예: 전기, 초급, 3년 (비우면 요구 없음)" style="'+st+'">';
+    }
     if(k==='주공정예정기간'){
       return '<input type="text" data-pdf-manual="'+k+'" value="'+esc(String(found[k]||''))+'" placeholder="예: 2026. 10. 19 ~ 2026. 12. 13" style="'+st+'">';
     }
@@ -9296,6 +9342,8 @@ function showPdfResultModal(found,preview){
   if(found.적격기준!=='한전')individualKeys=individualKeys.filter(function(k){return k!=='한전변전'&&k!=='한전케이블'&&k!=='한전기자재'&&k!=='한전전문자격';});
   // 2026-12-03: 가공송전자격이 검출되면 공동수급 구성원 자격 행도 항상 표시(미검출이면 직접선택)
   if(found.송전자격&&!individualKeys.includes('전원자격'))individualKeys.push('전원자격');
+  // 2026-12-09: 철도공단은 기술자 요구 행을 항상 표시(미검출이면 직접입력, 비워두면 '요구 없음' → 기술점수 평가 제외·만점)
+  if(found.적격기준==='철도공단'&&!individualKeys.includes('기술자요구'))individualKeys.push('기술자요구');
   function _buildIndividualRows(){
     return individualKeys.map(function(k){
       return '<tr><td style="padding:4px 8px"><input type="checkbox" data-pdf-key="'+k+'"'+(_rowChecked(k)?' checked':'')+'></td>'+
@@ -9478,6 +9526,7 @@ function showPdfResultModal(found,preview){
     if(found.협정마감일_YMD)state.bid.협정마감일_YMD=found.협정마감일_YMD; // 탭 자동삭제 기준일(연도 포함, autoRemoveExpiredBidScreens 참고)
     if(found.한전분담비율)state.bid.한전분담비율=found.한전분담비율; // 참고용 원본 보존
     if(found.적격기준==='한전'&&!found.한전사정가격)state.bid.한전사정가격=null; // 2026-10-27: 새 공고에 사정가격이 없으면 이전 값 해제(추정×1.1로 대체)
+    state.bid.기술자요구=false;state.bid._기술자요구이전=null; // 2026-12-09: 새 공고 반영 시 기본은 '요구 없음' — 아래 '기술자 요구' 행이 체크+값 있을 때만 켬
     state.bid.송전자격=null;state.bid.전원자격=false; // 2026-12-03: 새 공고 반영 시 이전 공고의 입찰참가자격 요구 해제(아래 체크된 행만 다시 켬)
     if(found.적격기준==='국방부')state.bid.국방실적공고=false; // 2026-12-07: 새 공고 반영 시 이전 공고의 실적공고 체크 해제
     if(found.적격기준==='한전'&&!found.주공정예정기간)state.bid.주공정예정기간=null; // 새 공고에 기간이 없으면 이전 공고의 값이 남지 않도록 해제
@@ -9546,6 +9595,7 @@ function showPdfResultModal(found,preview){
       else if(k==='한전전문자격'){state.bid.한전전문자격=parseKepcoSpecReq(v);}
       else if(k==='송전자격'){state.bid.송전자격=parseSongjeonReq(v);}
       else if(k==='전원자격'){state.bid.전원자격=/전\s*원/.test(String(v));}
+      else if(k==='기술자요구'){state.bid.기술자요구=String(v).trim()||false;}
       else if(k==='한전기자재'){state.bid.한전기자재=(v==='해당');if(v==='해당')state.bid.한전변전가점=false;}
       else if(k==='한전사정가격'){state.bid.한전사정가격=Number(v)||null;}
       else if(k==='A값'){state.bid.A값=v;var _aEl=$('#in-A값');if(_aEl)_aEl.value=FMT_NUM(v);}
@@ -10634,7 +10684,7 @@ function buildScoreFootHtml(calc,result){
     html+='<div class="item" style="grid-column:1/-1"><span class="k">철도 점수 상세 ('+esc(result.rail티어명||'')+')</span><span class="v" style="font-size:11px">'+
       (result.rail소방
         ?('실적 '+result.rail실적점수.toFixed(2)+'pt(계수 '+Number(result.rail실적계수||0).toFixed(2)+' = 합산실적/'+FMT_NUM(Math.round(result.rail실적기준금액||0))+') | 기술 평가제외')
-        :('실적 '+result.rail실적점수.toFixed(2)+'pt | 기술 '+result.rail기술점수.toFixed(1)+'pt'+(result.rail기술등급?'('+result.rail기술등급+'등급, 합산 '+_rtScore.toFixed(3)+')':'(합산 '+_rtScore.toFixed(3)+', 미달)')))+' | 경영 '+result.rail경영상태점수.toFixed(2)+'pt | 신인도 '+(result.rail신인도점수>=0?'+':'')+TRIM3(result.rail신인도점수)+'pt | 시공계획 '+(result.rail시공계획적용===false?'평가제외':result.rail시공계획점수.toFixed(1)+'pt(만점고정)')+' | 가격 '+result.rail가격점수.toFixed(2)+'pt(보수적 고정'+(result.rail가격비율!=null?', 참고비율 '+(result.rail가격비율*100).toFixed(2)+'%':'')+')'+' = <b>'+result.rail총점.toFixed(2)+'pt</b> / 95pt'+
+        :('실적 '+result.rail실적점수.toFixed(2)+'pt | 기술 '+result.rail기술점수.toFixed(1)+'pt'+(result.rail기술면제?'(기술자 요구 없음·만점)':result.rail기술등급?'('+result.rail기술등급+'등급, 합산 '+_rtScore.toFixed(3)+')':'(합산 '+_rtScore.toFixed(3)+', 미달)')))+' | 경영 '+result.rail경영상태점수.toFixed(2)+'pt | 신인도 '+(result.rail신인도점수>=0?'+':'')+TRIM3(result.rail신인도점수)+'pt | 시공계획 '+(result.rail시공계획적용===false?'평가제외':result.rail시공계획점수.toFixed(1)+'pt(만점고정)')+' | 가격 '+result.rail가격점수.toFixed(2)+'pt(보수적 고정'+(result.rail가격비율!=null?', 참고비율 '+(result.rail가격비율*100).toFixed(2)+'%':'')+')'+' = <b>'+result.rail총점.toFixed(2)+'pt</b> / 95pt'+
       '</span></div>';
   } else if(calc.isRail&&!railScoreTier(calc.E5)){
     var _rtScore2=result.기술점수합계||0;
@@ -10818,7 +10868,7 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
             (canForceAlloc?'ON 상태에서 지분율을 올릴 업체의 Func칸에 명목 지분율(%)을 직접 입력하세요(실제 계산에는 영향 없음)':'점수계산 버튼이 초록색(95점 이상)일 때만 사용 가능')+
             '">강제할당'+(combo.강제할당?' ON':'')+'</button>':'')+
           (calc.isLH?'<button class="btn btn-sm" style="background:'+lhBtnColor+';color:#fff;font-weight:600" data-lhcalc="'+ci+'">점수계산</button>':'')+
-          (calc.isRail&&!railIsFire(calc.공종)?'<button class="btn btn-sm" style="background:#0369a1;color:#fff;font-weight:600" data-railtech="'+ci+'" title="철도기술점수 DB에서 업체명이 일치하는 업체의 총합산점수를 각 슬롯 Func 칸에 자동 입력">🚄기술</button>':'')+
+          (calc.isRail&&!railIsFire(calc.공종)&&calc.railTechReq!==false?'<button class="btn btn-sm" style="background:#0369a1;color:#fff;font-weight:600" data-railtech="'+ci+'" title="철도기술점수 DB에서 업체명이 일치하는 업체의 총합산점수를 각 슬롯 Func 칸에 자동 입력">🚄기술</button>':'')+
           (comboCalc.isKEPCO?'':'<label class="small" style="display:flex;align-items:center;gap:2px;cursor:pointer" title="체크 시 이 조합만 확정메세지 맨 아래에 최대지분율 계산 근거를 표기(전체표시와 무관하게 적용)">'+
             '<input type="checkbox" class="combo-maxshare-chk" data-ci="'+ci+'"'+(combo.표시최대지분?' checked':'')+'>최대지분'+
           '</label>')+
@@ -11673,7 +11723,7 @@ function bind(){
     }
     // ※ 업계평균부채비율/유동비율은 초기화 제외 (공고와 무관한 상시 설정값)
     Object.assign(state.bid,{시평제한:null,분담시평:null,기초금액:null,기초배율:null,추정가격:null,배수:null,투찰률:null,투찰배수:1.02,A값:null,사정률기준:'0',
-      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
+      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기술자요구:null,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
     (function(){var _rm=$('#in-기준월');if(_rm)_rm.value=state.bid._기준월;})(); // 2026-08-27: 공고 초기화 시 기준월도 이번 달로 리셋(재확인 필요)
     refreshDbFixedSelect(); // DB기준 드롭다운도 기본값(갱신후)으로 리셋(사용자 확정)
     (function(){var _gR=$('#in-공종');if(_gR)_gR.value='전기';var _lR=$('#o-공종-label');if(_lR)_lR.textContent='전기';syncAvgRatios('전기');})();
@@ -13041,6 +13091,17 @@ function bind(){
     _elQ.addEventListener('input',function(){
       var v=Number(this.value);state.bid.품질평가점수=isNaN(v)?2:Math.max(0,Math.min(5,v));
       save();refreshBidStats();refreshAllCombosMath();
+    });
+  })();
+  // 2026-12-09: 철도공단 '기술자 요구' 체크박스(rail-group 박스 안, updateRailGroupInfo가 매번 다시 그림)
+  (function(){
+    if(window._railTechReqBound)return;window._railTechReqBound=true;
+    document.addEventListener('change',function(e){
+      if(!e.target||e.target.id!=='in-rail기술자요구')return;
+      var cur=state.bid.기술자요구;
+      state.bid.기술자요구=e.target.checked?((typeof cur==='string'&&cur)?cur:(state.bid._기술자요구이전||'수동 지정')):false;
+      if(!e.target.checked&&typeof cur==='string'&&cur)state.bid._기술자요구이전=cur;
+      save();updateRailGroupInfo();refreshBidStats();refreshCombos();
     });
   })();
   (function(){
