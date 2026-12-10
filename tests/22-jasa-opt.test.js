@@ -69,3 +69,22 @@ test('약정을 지키면 부적격일 때만 약정을 최소로 줄임', () =>
   const o = ev(`(function(){var o=jasaOptimizeAll()[0];return o.none?'none':JSON.stringify(o.combo.slots.map(function(s){return s.지분율;}));})()`);
   assert.equal(o, 'none');
 });
+test('약정 미달이 허용폭(전체 %p) 미만이면 자사 업체 전원 구성을 우선 — 창흥 중복 대신 창전 유지', () => {
+  ev(`state.bid=Object.assign(defaultBidObj(),{적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,구성업체수:2});`);
+  ev(`state.db=${JSON.stringify([co({업체명:'창흥',is자사:true,실적5:10000000000}), co({업체명:'창전',is자사:true,실적5:3900000000}), co({업체명:'동은'}), co({업체명:'삼성',실적5:1000000000,개별최대지분율:60})])};`);
+  ev(`state.settings.jasaOpt={order:['coverage','share','sinindo','credit'],tol:5,step:1,defaultOn:false};`);
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'창흥',지분율:51}),Object.assign(emptySlot(),{grp:'실적',업체명:'동은',지분율:49})]},
+                   {slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'삼성',지분율:55,개별최대지분율:60}),Object.assign(emptySlot(),{grp:'실적',업체명:'창전',지분율:45})]}];`);
+  const r = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll().map(function(o){return o.combo.slots.map(function(s){return s.업체명+':'+s.지분율;});}))`));
+  assert.equal(r[0][0].split(':')[0], '창흥');
+  assert.deepEqual(r[1], ['삼성:58', '창전:42']); // 창전이 실적을 채우는 최소 약정 미달 2%p(<5)
+  // 허용폭 0이면 약정 우선 → 창전은 40%로 실적 미달이라 창흥으로 교체(중복)
+  ev(`state.settings.jasaOpt.tol=0;`);
+  const r0 = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll()[1].combo.slots.map(function(s){return s.업체명+':'+s.지분율;}))`));
+  assert.deepEqual(r0, ['삼성:60', '창흥:40']);
+  ev(`state.settings.jasaOpt.tol=5;`);
+});
+test('기존 저장 순서에 자사 전원 구성이 없으면 1순위로 추가', () => {
+  ev(`state.settings.jasaOpt={order:['share','credit','sinindo'],tol:5,step:1,defaultOn:false};`);
+  assert.deepEqual(JSON.parse(ev(`JSON.stringify(jasaOptSettings().order)`)), ['coverage','share','credit','sinindo']);
+});
