@@ -88,3 +88,10 @@ test('기존 저장 순서에 자사 전원 구성이 없으면 1순위로 추�
   ev(`state.settings.jasaOpt={order:['share','credit','sinindo'],tol:5,step:1,defaultOn:false};`);
   assert.deepEqual(JSON.parse(ev(`JSON.stringify(jasaOptSettings().order)`)), ['coverage','share','credit','sinindo']);
 });
+test('허용폭은 이하: 차이가 정확히 5%p면 같은 것으로 봄', () => {
+  const c = JSON.stringify([{share:55,sinindo:0,credit:1,diff:0,agreed:0,id:'credit'},{share:50,sinindo:0,credit:0,diff:0,agreed:0,id:'nocredit'}]);
+  assert.equal(ev(`jasaOptPick(${c},['credit','share','sinindo'],5).id`), 'nocredit');
+  const c2 = JSON.stringify([{share:50,sinindo:0,credit:0,diff:0,agreed:5,names:['창전'],id:'a'},{share:50,sinindo:0,credit:0,diff:0,agreed:0,id:'b'}]);
+  assert.equal(ev(`_jasaAgreedFilter(${c2},5).length`), 2);
+  assert.equal(ev(`_jasaAgreedFilter(${c2},4).length`), 1);
+});
