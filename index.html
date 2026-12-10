@@ -6773,7 +6773,7 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   var _sjShort=[],_sjReqD=state.bid.송전자격,_sjEachD=!!state.bid.전원자격;
   function _sjLack(c){return !!(_sjReqD&&_sjEachD&&(grp==='지역'||grp==='실적'||grp==='필요')&&!songjeonOK(c.송전자격,_sjReqD));}
   if(_sjReqD&&_sjEachD){var _sjKeep=[];list.forEach(function(c){if(_sjLack(c))_sjShort.push(c);else _sjKeep.push(c);});list=_sjKeep;}
-  // 2026-12-10: 업체등록 '조건부' 참여 — 이 공고 추정가격이 불가 조건에 해당하면 구분선 아래 불가 업체로(예: [20억 미만 불가])
+  // 2026-12-10: 업체등록 '조건부' 참여 — 이 공고 추정가격이 참여 범위 밖이면 구분선 아래 불가 업체로(예: [20억 이하만 참여])
   var _condJong=calc?effPerfGongjong(grp,calc):'전기';
   function _condLack(c){return condPartBlocked(c,_condJong,calc);}
   var _condShort=[];{var _cKeep=[];list.forEach(function(c){if(_condLack(c))_condShort.push(c);else _cKeep.push(c);});list=_cKeep;}
@@ -7767,14 +7767,16 @@ function setGroupPickerValues(prefix,groups){
 // ████ 업체등록 공종별 참가여부: 참여 / 조건부 (2026-12-10) ████
 // 기존 '참여' 체크박스를 드롭다운(참가여부 | 참여 | 조건부)으로 바꾼다. 체크박스(#m-chk-공종)는 숨겨서 그대로 두고
 // 드롭다운과 동기화 — 공사업종 저장·경영비율 표시 등 기존 로직은 체크박스를 계속 본다.
-// 조건부 = 추정가격 [N]억 [미만/이상]이면 참여 불가. c.조건부참여 = {전기:{억:20,구분:'미만'}, ...}
-function condPartText(cond){if(!cond||!(Number(cond.억)>0))return '';return TRIMDEC(Number(cond.억))+'억 '+(cond.구분==='이상'?'이상':'미만')+' 불가';}
+// 조건부 = 참여 범위. [N]억 [이하] → 추정가격 N억 이하만 참여, [N]억 [이상] → N억 이상만 참여.
+// c.조건부참여 = {전기:{억:20,구분:'이하'|'이상'}, ...} (처음 저장값 '미만'은 '이하'로 읽음)
+function _condDir(cd){return cd&&cd.구분==='이상'?'이상':'이하';}
+function condPartText(cond){if(!cond||!(Number(cond.억)>0))return '';return TRIMDEC(Number(cond.억))+'억 '+_condDir(cond)+'만 참여';}
 function condPartBlocked(c,jong,calc){
   var m=c&&c.조건부참여;if(!m||!m[jong])return null;
   var cd=m[jong],eok=Number(cd.억);if(!(eok>0))return null;
   var est=Number(calc&&calc.E5)||Number(state.bid&&state.bid.추정가격)||0;if(!(est>0))return null;
   var lim=eok*100000000;
-  var bad=cd.구분==='이상'?est>=lim:est<lim;
+  var bad=_condDir(cd)==='이상'?est<lim:est>lim; // 참여 범위 밖이면 불가
   return bad?condPartText(cd):null;
 }
 function _partSelHTML(k,checked,c){
@@ -7783,16 +7785,16 @@ function _partSelHTML(k,checked,c){
   return '<input type="checkbox" id="m-chk-'+k+'" '+(checked?'checked':'')+' style="display:none">'+
     '<select id="m-part-'+k+'" data-part="'+k+'" style="font-size:10px;padding:0 2px;margin-top:2px;font-weight:normal">'+
       '<option value=""'+(v===''?' selected':'')+'>참가여부</option><option value="참여"'+(v==='참여'?' selected':'')+'>참여</option><option value="조건부"'+(v==='조건부'?' selected':'')+'>조건부</option></select>'+
-    '<div id="m-cond-'+k+'" data-cond-eok="'+(cond&&cond.억!=null?esc(String(cond.억)):'')+'" data-cond-dir="'+(cond&&cond.구분==='이상'?'이상':'미만')+'" style="font-size:10px;font-weight:normal;color:#b91c1c;cursor:pointer;min-height:12px" title="눌러서 조건 수정">'+(v==='조건부'?esc(condPartText(cond)):'')+'</div>';
+    '<div id="m-cond-'+k+'" data-cond-eok="'+(cond&&cond.억!=null?esc(String(cond.억)):'')+'" data-cond-dir="'+_condDir(cond)+'" style="font-size:10px;font-weight:normal;color:#b91c1c;cursor:pointer;min-height:12px" title="눌러서 조건 수정">'+(v==='조건부'?esc(condPartText(cond)):'')+'</div>';
 }
 function _openCondPartPopup(k,cur,onOk,onCancel){
   var ov=document.createElement('div');
   ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:100000;display:flex;align-items:center;justify-content:center';
   ov.innerHTML='<div style="background:#fff;border-radius:8px;padding:14px 16px;box-shadow:0 8px 24px rgba(0,0,0,.2);min-width:280px">'+
-    '<div style="font-weight:700;font-size:13px;margin-bottom:10px">'+esc(k)+' 조건부 참여 — 참여 불가 조건</div>'+
+    '<div style="font-weight:700;font-size:13px;margin-bottom:10px">'+esc(k)+' 조건부 참여 — 참여 조건</div>'+
     '<div style="display:flex;align-items:center;gap:6px;font-size:13px">추정금액 <input type="number" id="cp-eok" min="0" step="0.1" value="'+esc(cur&&cur.억!=null?String(cur.억):'')+'" style="width:70px;text-align:right;padding:3px 6px">억 '+
-      '<select id="cp-dir" style="padding:3px 4px"><option value="미만"'+(!cur||cur.구분!=='이상'?' selected':'')+'>미만</option><option value="이상"'+(cur&&cur.구분==='이상'?' selected':'')+'>이상</option></select> 불가</div>'+
-    '<div style="font-size:11px;color:#6b7280;margin-top:6px">예) 20억 미만 → 추정가격 20억 미만 공고에서는 조합 업체선택의 ==== 아래 불가 업체로 표시</div>'+
+      '<select id="cp-dir" style="padding:3px 4px"><option value="이하"'+(_condDir(cur)==='이하'?' selected':'')+'>이하</option><option value="이상"'+(_condDir(cur)==='이상'?' selected':'')+'>이상</option></select> 만 참여</div>'+
+    '<div style="font-size:11px;color:#6b7280;margin-top:6px">예) 20억 이하 → 추정가격 20억 이하 공고만 참여. 20억을 넘는 공고에서는 조합 업체선택의 ==== 아래 불가 업체로 표시</div>'+
     '<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" id="cp-cancel">취소</button><button type="button" class="btn btn-sm" id="cp-ok">확인</button></div></div>';
   document.body.appendChild(ov);
   var inp=ov.querySelector('#cp-eok');setTimeout(function(){try{inp.focus();}catch(e){}},0);
@@ -7800,7 +7802,7 @@ function _openCondPartPopup(k,cur,onOk,onCancel){
   ov.querySelector('#cp-cancel').onclick=function(){close();if(onCancel)onCancel();};
   ov.querySelector('#cp-ok').onclick=function(){
     var e=Number(inp.value);if(!(e>0)){toast('추정금액(억)을 입력하세요','bad');return;}
-    close();onOk({억:e,구분:ov.querySelector('#cp-dir').value==='이상'?'이상':'미만'});
+    close();onOk({억:e,구분:ov.querySelector('#cp-dir').value==='이상'?'이상':'이하'});
   };
   inp.addEventListener('keydown',function(ev){if(ev.key==='Enter')ov.querySelector('#cp-ok').click();});
 }
@@ -7810,8 +7812,8 @@ function _bindPartSelects(){
     if(!sel||!chk||!box)return;
     var prev=sel.value;
     function setChk(on){if(chk.checked!==on){chk.checked=on;chk.dispatchEvent(new Event('change'));}}
-    function setCond(cd){box.setAttribute('data-cond-eok',cd?String(cd.억):'');box.setAttribute('data-cond-dir',cd&&cd.구분==='이상'?'이상':'미만');box.textContent=cd?condPartText(cd):'';}
-    function curCond(){var e=Number(box.getAttribute('data-cond-eok'));return e>0?{억:e,구분:box.getAttribute('data-cond-dir')==='이상'?'이상':'미만'}:null;}
+    function setCond(cd){box.setAttribute('data-cond-eok',cd?String(cd.억):'');box.setAttribute('data-cond-dir',_condDir(cd));box.textContent=cd?condPartText(cd):'';}
+    function curCond(){var e=Number(box.getAttribute('data-cond-eok'));return e>0?{억:e,구분:box.getAttribute('data-cond-dir')==='이상'?'이상':'이하'}:null;}
     function askCond(){_openCondPartPopup(k,curCond(),function(cd){setCond(cd);sel.value='조건부';prev='조건부';setChk(true);},function(){sel.value=prev;});}
     sel.addEventListener('change',function(){
       if(sel.value==='조건부'){askCond();return;}
@@ -7827,7 +7829,7 @@ function _readPartConds(){
   ['전기','통신','소방'].forEach(function(k){
     var sel=document.getElementById('m-part-'+k),box=document.getElementById('m-cond-'+k);
     if(!sel||sel.value!=='조건부'||!box)return;
-    var e=Number(box.getAttribute('data-cond-eok'));if(e>0)out[k]={억:e,구분:box.getAttribute('data-cond-dir')==='이상'?'이상':'미만'};
+    var e=Number(box.getAttribute('data-cond-eok'));if(e>0)out[k]={억:e,구분:box.getAttribute('data-cond-dir')==='이상'?'이상':'이하'};
   });
   return Object.keys(out).length?out:null;
 }
@@ -8130,7 +8132,7 @@ function openCompanyModal(idx){
       공사업종:(function(){var r='';var cE=$('#m-chk-전기'),cT=$('#m-chk-통신'),cS=$('#m-chk-소방');
         if(cE&&cE.checked)r+='전기';if(cT&&cT.checked)r+='통신';if(cS&&cS.checked)r+='소방';return r;})(),
       _공종수동설정:true,
-      조건부참여:_readPartConds(), // 2026-12-10 공종별 조건부 참여(참여 불가 추정가격 조건)
+      조건부참여:_readPartConds(), // 2026-12-10 공종별 조건부 참여(참여 가능한 추정가격 범위)
       참고:$('#m-참고').value.trim(),
       메모알람on:!!($('#m-메모알람on')&&$('#m-메모알람on').checked),
       메모알람일시:($('#m-메모알람일시')&&$('#m-메모알람일시').value)||'',
