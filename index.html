@@ -11104,7 +11104,7 @@ function recommendRegional(ci){ return withLegacyDBIfNeeded(function(){
   if(!used.length){toast('업체가 없습니다','bad');return;}
 
   var 기본지분율=Number(state.bid.기본지분율)||65;
-  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isKEPCO; // 지자체 30억 미만·철도공단·한전: 시평 기반 최대지분율 제한 없음
+  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO; // 지자체 30억 미만·철도공단·도로공사·한전: 시평 기반 최대지분율 제한 없음(2026-12-10 도로공사 누락 수정 — calcSlot over 판정과 일치)
 
   // 시평 기반 최대지분율 (약정지분율 미포함)
   function getSiPyeongMax(s){
@@ -12545,7 +12545,7 @@ function bind(){
             '<div style="font-size:11px;color:#6b7280;margin-top:10px;line-height:1.6">'+
               '※ <b>자동분배</b> 버튼 실행 시: 업체에 <b>약정지분율</b>이 있으면 그 값을, 없으면 <b>기본지분율</b>을 지분율로 입력합니다.<br>'+
               '단, 계산된 <b>최대지분율</b>을 초과하면 최대지분율보다 낮은 5%단위 값으로 조정합니다 (예: 최대 45% → 40%, 최대 56% → 55%).<br>'+
-              '지자체 30억 미만·철도공단·한전 공고는 최대지분율 제한 없이 약정지분율/기본지분율을 그대로 입력합니다.'+
+              '지자체 30억 미만·철도공단·도로공사·한전 공고는 최대지분율 제한 없이 약정지분율/기본지분율을 그대로 입력합니다.'+
             '</div>'+
             '<div style="margin-top:16px;padding-top:14px;border-top:1px dashed #e5e7eb">'+
               '<div style="font-weight:700;font-size:13px;color:#1e293b;margin-bottom:10px">📏 실적합/시평합 자동체크</div>'+

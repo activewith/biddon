@@ -93,3 +93,10 @@ test('에이전트: 설정 탭 HTML 생성', () => {
   assert.match(h, /앱 실행 시 에이전트 자동 활성화/);
   assert.match(h, /data-agent="autoStart"(?! checked)/);
 });
+test('자동분배: 도로공사는 시평 기반 최대지분율로 깎지 않고 약정지분율 그대로', () => {
+  setBid({적격기준:'도로공사',공종:'전기',추정가격:2462580000,기초금액:2708838000,지역의무지분:30,최소지분율:10,구성업체수:5,지역선택:['경기'],업계평균부채비율:120.77,업계평균유동비율:142.57});
+  setDb([co({업체명:'지역A',is자사:false,지역:'경기',시평액:565623000,실적5:0,개별최대지분율:30})]);
+  ev(`state.combos=[{slots:[{grp:'지역',업체명:'지역A',지분율:0,시평액:565623000,개별최대지분율:30},{grp:'지역',업체명:'',지분율:0}]}];recommendRegional(0);`);
+  const pct = ev(`state.combos[0].slots.find(function(s){return s.업체명==='지역A';}).지분율`);
+  assert.equal(Number(pct), 30);
+});
