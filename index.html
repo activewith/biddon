@@ -3694,7 +3694,7 @@ function kepcoSoloScore(c,calc){
   var 수행=Math.min(합,tier.cap);
   var total=Math.round((수행+tier.price)*100)/100;
   var regs=getRegionList();
-  var regionOK=!regs.length||regionMatchCo(regs,c);
+  var regionOK=!regs.length||isRegionNationwide(regs)||regionMatchCo(regs,c);
   var gjOK=kepcoGongjongOK(c,gj);
   var scoreOK=합>=tier.cap-1e-9;
   // 2026-11-23: 전력케이블(Plug-in) 공고 — 업체등록(자사)의 변전 케이블접속 자격이 오늘 기준 유효한 인원이 1명 이상 있어야 통과
@@ -3752,8 +3752,10 @@ function renderKepcoSolo(calc){
     _bindKepcoSolo(root);return;
   }
   var info='<div class="small" style="color:#4b5563;margin-bottom:6px">'+(b.한전전문자격?'<b style="color:#7c3aed">변전전문자격 요구: '+esc(kepcoSpecLabel(b.한전전문자격))+'</b> · ':'')+'구간 '+tier.label+' · 사정액 '+FMT_NUM(sj.amt)+'원('+sj.src+') · 가격 '+tier.price+'점 고정 · 수행능력 만점 '+tier.cap+'점 필요('+(tier.form==='기자재'?'시공경험 18점 = 실적 14.5점(1배 만점) + 동종공사 실적 3.5점(업체별 입력) · 경영상태 12점':tier.noPerf?'시공경험 평가 없음 · 경영상태 10점 + 신인도(실적 1배 이상 특별 +1)':'시공경험 '+tier.perfMax+'점'+(b.한전변전가점&&tier.key!=='U3'?' = 실적 '+TRIMDEC(tier.perfMax-3.5)+'점('+tier.perfFull+'배 만점) + 변전전기원 3.5점':'은 실적 '+tier.perfFull+'배 만점'))+') · 평균부채/유동 '+(state.bid.업계평균부채비율||'-')+'%/'+(state.bid.업계평균유동비율||'-')+'%</div>';
-  var list=state.db.filter(function(c){return c.is자사;});
-  if(!list.length){root.innerHTML=head+info+'<div class="small" style="color:#6b7280">업체DB에 자사로 지정된 업체가 없습니다.</div>';_bindKepcoSolo(root);return;}
+  // 2026-12-10: 지역 요건을 충족하는 자사만 판정(지역 제한 없음·'전국'은 전 자사). 충족 자사가 없으면 표를 숨긴다.
+  var _regs=getRegionList(),_noReg=!_regs.length||isRegionNationwide(_regs);
+  var list=state.db.filter(function(c){return c.is자사&&(_noReg||regionMatchCo(_regs,c));});
+  if(!list.length){root.style.display='none';root.innerHTML='';return;}
   var th='padding:4px 6px;border-bottom:1px solid #c7d2fe;font-size:11px;color:#3730a3;text-align:right;white-space:nowrap';
   var td='padding:4px 6px;border-bottom:1px solid #e0e7ff;font-size:12px;text-align:right;white-space:nowrap';
   var rows=list.map(function(c){
@@ -3881,7 +3883,7 @@ function mndSoloScore(c,calc){
   var 수행=Math.min(합,tier.cap);
   var total=Math.round((수행+tier.price)*100)/100;
   var regs=getRegionList();
-  var regionOK=!regs.length||regionMatchCo(regs,c);
+  var regionOK=!regs.length||isRegionNationwide(regs)||regionMatchCo(regs,c);
   var gjOK=kepcoGongjongOK(c,gj);
   var scoreOK=합>=tier.cap-1e-9;
   var need시공=Math.max(0,Math.round((tier.cap-경영-신인도)*100)/100);
@@ -3908,8 +3910,10 @@ function renderMndSolo(calc){
   if(!tier.supported){root.innerHTML=head+'<div class="small" style="color:#b45309">추정가격 '+tier.label+' 구간은 기준서(별지4: 3억~50억)에 없어 판정하지 않습니다.</div>';_bindMndSolo(root);return;}
   var baseSrc=(b.기초금액!=null&&b.기초금액!==''&&!isNaN(b.기초금액))?'기초금액 입력값':'추정가격×배율';
   var info='<div class="small" style="color:#4b5563;margin-bottom:6px">구간 '+tier.label+' · 기초예비가격 '+FMT_NUM(Math.round(calc.E4_eff||0))+'원('+baseSrc+') · 가격 65점 고정 · 수행능력 만점 30점 필요(시공경험 15 = 실적계수 '+tier.perfFull+'배 만점 · 경영상태 15 = 부채7+유동7+영업1 또는 신용 · 신인도 일자리 +2 한도) · 평균부채/유동 '+(b.업계평균부채비율||'-')+'%/'+(b.업계평균유동비율||'-')+'%</div>';
-  var list=state.db.filter(function(c){return c.is자사;});
-  if(!list.length){root.innerHTML=head+info+'<div class="small" style="color:#6b7280">업체DB에 자사로 지정된 업체가 없습니다.</div>';_bindMndSolo(root);return;}
+  // 2026-12-10: 지역 요건을 충족하는 자사만 판정(지역 제한 없음·'전국'은 전 자사). 충족 자사가 없으면 표를 숨긴다.
+  var _regs=getRegionList(),_noReg=!_regs.length||isRegionNationwide(_regs);
+  var list=state.db.filter(function(c){return c.is자사&&(_noReg||regionMatchCo(_regs,c));});
+  if(!list.length){root.style.display='none';root.innerHTML='';return;}
   var th='padding:4px 6px;border-bottom:1px solid #bbf7d0;font-size:11px;color:#166534;text-align:right;white-space:nowrap';
   var td='padding:4px 6px;border-bottom:1px solid #dcfce7;font-size:12px;text-align:right;white-space:nowrap';
   var rows=list.map(function(c){

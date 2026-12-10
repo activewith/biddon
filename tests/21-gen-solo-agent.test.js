@@ -114,3 +114,20 @@ test('자동분배: 도로공사는 시평 기반 최대지분율로 깎지 않�
   const pct = ev(`state.combos[0].slots.find(function(s){return s.업체명==='지역A';}).지분율`);
   assert.equal(Number(pct), 30);
 });
+test('한전·국방부 단독판정표도 지역 요건 충족 자사만, 없으면 숨김', () => {
+  setDb([co({업체명:'대전사'}), co({업체명:'충북사',지역:'충북'})]);
+  for (const [기준, id] of [['한전','kepco-solo'],['국방부','mnd-solo']]) {
+    const fn = 기준==='한전' ? 'renderKepcoSolo' : 'renderMndSolo';
+    setBid({적격기준:기준,공종:'전기',추정가격:2000000000,기초금액:2200000000,지역선택:['충북']});
+    ev(`${fn}(calcBid());`);
+    let el = w.document.getElementById(id);
+    assert.notEqual(el.style.display, 'none', 기준); assert.match(el.textContent, /충북사/); assert.doesNotMatch(el.textContent, /대전사/);
+    setBid({적격기준:기준,공종:'전기',추정가격:2000000000,기초금액:2200000000,지역선택:['서울']});
+    ev(`${fn}(calcBid());`);
+    assert.equal(w.document.getElementById(id).style.display, 'none', 기준);
+    setBid({적격기준:기준,공종:'전기',추정가격:2000000000,기초금액:2200000000,지역선택:[]});
+    ev(`${fn}(calcBid());`);
+    el = w.document.getElementById(id);
+    assert.match(el.textContent, /대전사/, 기준);
+  }
+});
