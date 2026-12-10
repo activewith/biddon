@@ -1,0 +1,95 @@
+// 2026-12-10: 모든 적격기준 자사 단독 판정(한전·국방부 제외) + 설정 > 에이전트(기본 꺼짐)
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadApp } = require('./helpers/load-app');
+const { window: w } = loadApp();
+const ev = (s) => w.eval(s);
+const co = (o) => Object.assign({업체명:'갑',is자사:true,지역:'대전',공사업종:'전기',공사업등록일:'2010-01-01',부채비율:40,유동비율:200,시평액:5000000000,실적5:3000000000,일자리가점:0}, o);
+function setBid(o){ ev(`state.combos=[];state.bid=Object.assign(defaultBidObj(),${JSON.stringify(o)});`); }
+function setDb(list){ ev(`state.db=${JSON.stringify(list)};`); }
+const solo = (name) => ev(`(function(){var c=state.db.find(function(x){return x.업체명===${JSON.stringify(name)};});var s=genericSoloScore(c,calcBid());return JSON.parse(JSON.stringify({ok:s.ok,적격:s.r.적격,사유:s.r.적격사유,needPerf:s.needPerf,regionOK:s.regionOK,over:!!s.row.over,func:s.combo.slots[0].Func||0,slots:s.combo.slots.length}));})()`);
+
+test('조달청: 실적·시평 충분 → 통과', () => {
+  setBid({적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100});
+  setDb([co({})]);
+  const r = solo('갑');
+  assert.equal(r.적격, true, r.사유); assert.equal(r.ok, true);
+});
+test('조달청: 실적 부족 → 미달 + 필요실적 표시', () => {
+  setDb([co({실적5:100000000})]);
+  const r = solo('갑');
+  assert.equal(r.ok, false); assert.match(r.사유, /실적/); assert.ok(r.needPerf > 0);
+});
+test('조달청: 시평이 투찰금액보다 작으면 최대지분율 초과로 미달', () => {
+  setDb([co({시평액:500000000})]);
+  const r = solo('갑');
+  assert.equal(r.over, true); assert.equal(r.ok, false);
+});
+test('지역 선택이 있으면 자사 소재지가 달라 미달', () => {
+  ev(`state.bid.지역선택=['서울'];`);
+  setDb([co({})]);
+  assert.equal(ev(`getRegionList().length`), 1);
+  const r = solo('갑');
+  ev(`state.bid.지역선택=[];`);
+  assert.equal(r.regionOK, false); assert.equal(r.ok, false);
+  assert.equal(solo('갑').regionOK, true);
+});
+test('복합(전기+통신): 자사 참여종목에 통신이 있으면 분담 슬롯 자동 구성', () => {
+  setBid({적격기준:'조달청',공종:'복합(전기+통신)',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100});
+  setDb([co({공사업종:'전기,통신'}), co({업체명:'을'})]);
+  assert.equal(solo('갑').slots, 2);
+  const r = solo('을');
+  assert.equal(r.slots, 1); assert.equal(r.ok, false);
+});
+test('철도공단: 기술점수는 철도기술점수 DB 합산값을 Func로 사용', () => {
+  setBid({적격기준:'철도공단',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100});
+  setDb([co({})]);
+  ev(`state.railTechDB=[{id:'r1',업체명:'갑',rows:[{이름:'a',등급:'고급',참여일수:3650,소장참여일수:0,포함:true}]}];`);
+  const want = ev(`railTechCompanyTotal(state.railTechDB[0])`);
+  assert.equal(solo('갑').func, want);
+  ev(`state.railTechDB=[];`);
+});
+test('LH·지자체에서도 판정이 오류 없이 동작', () => {
+  for (const 기준 of ['LH','지자체','도로공사','수자원공사','인천공항']) {
+    setBid({적격기준:기준,공종:'전기',추정가격:3500000000,기초금액:3850000000,업계평균부채비율:100,업계평균유동비율:100});
+    setDb([co({})]);
+    const r = solo('갑');
+    assert.equal(typeof r.적격, 'boolean', 기준);
+  }
+});
+test('렌더: 한전·국방부는 숨김, 나머지는 표시', () => {
+  setDb([co({})]);
+  for (const [기준, show] of [['조달청',true],['LH',true],['한전',false],['국방부',false]]) {
+    setBid({적격기준:기준,공종:'전기',추정가격:2000000000,기초금액:2200000000});
+    ev(`renderGenericSolo(calcBid());`);
+    const el = w.document.getElementById('gen-solo');
+    assert.equal(el.style.display !== 'none', show, 기준);
+    if (show) assert.match(el.textContent, /자사 단독 판정/);
+  }
+});
+test('에이전트: 자동 활성화 기본값은 꺼짐, 부팅 시 켜지지 않음', () => {
+  ev(`delete state.settings.agent;`);
+  assert.equal(ev(`agentSettings().autoStart`), false);
+  ev(`initAgentOnBoot();`);
+  assert.equal(ev(`AGENT_RT.active`), false);
+  assert.match(w.document.getElementById('btn-nav-agent').textContent, /OFF/);
+});
+test('에이전트: 자동 활성화 켜면 부팅 시 활성, 버튼으로 끄기', () => {
+  ev(`state.settings.agent.autoStart=true;initAgentOnBoot();`);
+  assert.equal(ev(`AGENT_RT.active`), true);
+  w.document.getElementById('btn-nav-agent').click();
+  assert.equal(ev(`AGENT_RT.active`), false);
+  ev(`state.settings.agent.autoStart=false;`);
+});
+test('에이전트: 인증키는 state(동기화 대상)에 들어가지 않음', () => {
+  ev(`setAgentKey('dataGoKr','TESTKEY');`);
+  assert.equal(ev(`agentKeys().dataGoKr`), 'TESTKEY');
+  assert.equal(ev(`JSON.stringify(state).indexOf('TESTKEY')`), -1);
+  assert.equal(ev(`agentPreflight().some(function(x){return /인증키/.test(x);})`), false);
+  ev(`setAgentKey('dataGoKr','');`);
+});
+test('에이전트: 설정 탭 HTML 생성', () => {
+  const h = ev(`agentTabHTML()`);
+  assert.match(h, /앱 실행 시 에이전트 자동 활성화/);
+  assert.match(h, /data-agent="autoStart"(?! checked)/);
+});

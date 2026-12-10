@@ -438,6 +438,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
   <span id="session-info"><span id="session-user-label"></span><button id="btn-mypw" class="btn btn-ghost btn-sm" title="내 비밀번호 변경" style="padding:2px 6px">🔑</button><button id="btn-logout" class="btn btn-sm" style="background:#475569" title="로그아웃">로그아웃</button><button type="button" id="btn-usage-guide" class="btn btn-sm" style="background:#0891b2" title="사용법 문서를 새 창으로 엽니다">📘 사용법</button></span>
   <span id="bid-tab-search-box" style="display:flex;align-items:center;gap:4px;margin-left:auto">
     <button type="button" id="btn-nav-cancel" class="btn btn-sm" style="background:#64748b;color:#fff;font-weight:700;font-size:8px;line-height:1.1;padding:2px 7px;text-align:center" title="취소공고 목록 (취소일로부터 1개월 보관 후 자동삭제)">취소<br>공고</button>
+    <button type="button" id="btn-nav-agent" class="btn btn-sm" style="background:#475569;color:#fff;font-weight:700" title="에이전트 꺼짐 — 눌러서 켜기">🤖 에이전트 OFF</button>
     <button type="button" id="btn-nav-alert" class="btn btn-sm" style="background:#dc2626;color:#fff;font-weight:700" title="만료임박 확인 알림 다시 보기">🔔 알림</button>
     <input type="text" id="in-bid-tab-search" placeholder="공고검색" style="width:120px;padding:5px 8px;border:1px solid #475569;border-radius:6px;background:#0f172a;color:#fff;font-size:12px">
     <button type="button" id="btn-bid-tab-search" style="background:#334155;color:#fff;border:none;padding:6px 12px;border-radius:6px;cursor:pointer;font-size:12px;white-space:nowrap">검색</button>
@@ -560,6 +561,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
       </h2>
       <div id="kepco-solo" style="display:none;border:1px solid #a5b4fc;background:#eef2ff;border-radius:8px;padding:8px 10px;margin-bottom:10px"></div>
       <div id="mnd-solo" style="display:none;border:1px solid #86efac;background:#f0fdf4;border-radius:8px;padding:8px 10px;margin-bottom:10px"></div>
+      <div id="gen-solo" style="display:none;border:1px solid #fdba74;background:#fff7ed;border-radius:8px;padding:8px 10px;margin-bottom:10px"></div>
       <div class="combos" id="combos"></div>
       <div style="margin-top:8px;text-align:center">
         <button class="btn" id="btn-add-combo">＋ 조합 추가</button>
@@ -1116,6 +1118,7 @@ function gistApplyData(obj){
   if(obj.settings&&obj.settings.regionNotes)Object.assign(state.settings.regionNotes,obj.settings.regionNotes);
   if(obj.settings&&obj.settings.eligTables&&typeof obj.settings.eligTables==='object'){state.settings.eligTables=obj.settings.eligTables;state.settings.eligTablesUpdated=obj.settings.eligTablesUpdated||new Date().toISOString();applyEligTablesFromSettings();}
   if(obj.settings&&Array.isArray(obj.settings.customInstitutions)){state.settings.customInstitutions=obj.settings.customInstitutions;applyCustomInstitutionsFromSettings();}
+  if(obj.settings&&obj.settings.agent&&typeof obj.settings.agent==='object')state.settings.agent=JSON.parse(JSON.stringify(obj.settings.agent));
   if(obj.settings&&obj.settings._A조건초기화월!=null)state.settings._A조건초기화월=obj.settings._A조건초기화월;
   if(obj.settings&&typeof obj.settings.dedNoteTpl==='string'){state.settings.dedNoteTpl=(obj.settings.dedNoteTplV!==3&&(obj.settings.dedNoteTpl.trim()===OLD_DEFAULT_DED_NOTE_TPL||obj.settings.dedNoteTpl.trim()===''))?DEFAULT_DED_NOTE_TPL:obj.settings.dedNoteTpl;state.settings.dedNoteTplV=3;}
   if(obj.settings){state.settings.dedNoteInTxt=(typeof obj.settings.dedNoteInTxt==='boolean')?obj.settings.dedNoteInTxt:true;state.settings.dedNoteInConfirm=(typeof obj.settings.dedNoteInConfirm==='boolean')?obj.settings.dedNoteInConfirm:false;}
@@ -1740,6 +1743,7 @@ function restoreStateFromBackupObj(obj){
   if(obj.settings&&obj.settings.regionNotes)Object.assign(state.settings.regionNotes,obj.settings.regionNotes);
   if(obj.settings&&obj.settings.eligTables&&typeof obj.settings.eligTables==='object'){state.settings.eligTables=obj.settings.eligTables;state.settings.eligTablesUpdated=obj.settings.eligTablesUpdated||new Date().toISOString();applyEligTablesFromSettings();}
   if(obj.settings&&Array.isArray(obj.settings.customInstitutions)){state.settings.customInstitutions=obj.settings.customInstitutions;applyCustomInstitutionsFromSettings();}
+  if(obj.settings&&obj.settings.agent&&typeof obj.settings.agent==='object')state.settings.agent=JSON.parse(JSON.stringify(obj.settings.agent));
   if(obj.settings&&obj.settings._A조건초기화월!=null)state.settings._A조건초기화월=obj.settings._A조건초기화월;
   if(obj.settings&&typeof obj.settings.dedNoteTpl==='string'){state.settings.dedNoteTpl=(obj.settings.dedNoteTplV!==3&&(obj.settings.dedNoteTpl.trim()===OLD_DEFAULT_DED_NOTE_TPL||obj.settings.dedNoteTpl.trim()===''))?DEFAULT_DED_NOTE_TPL:obj.settings.dedNoteTpl;state.settings.dedNoteTplV=3;}
   if(obj.settings){state.settings.dedNoteInTxt=(typeof obj.settings.dedNoteInTxt==='boolean')?obj.settings.dedNoteInTxt:true;state.settings.dedNoteInConfirm=(typeof obj.settings.dedNoteInConfirm==='boolean')?obj.settings.dedNoteInConfirm:false;}
@@ -1831,6 +1835,7 @@ function load(){
   if(obj.settings&&obj.settings.regionNotes)Object.assign(state.settings.regionNotes,obj.settings.regionNotes);
   if(obj.settings&&obj.settings.eligTables&&typeof obj.settings.eligTables==='object'){state.settings.eligTables=obj.settings.eligTables;state.settings.eligTablesUpdated=obj.settings.eligTablesUpdated||null;applyEligTablesFromSettings();}
   if(obj.settings&&Array.isArray(obj.settings.customInstitutions)){state.settings.customInstitutions=obj.settings.customInstitutions;applyCustomInstitutionsFromSettings();}
+  if(obj.settings&&obj.settings.agent&&typeof obj.settings.agent==='object')state.settings.agent=JSON.parse(JSON.stringify(obj.settings.agent));
   if(obj.settings&&obj.settings._A조건초기화월!=null)state.settings._A조건초기화월=obj.settings._A조건초기화월;
   if(obj.settings&&typeof obj.settings.dedNoteTpl==='string'){state.settings.dedNoteTpl=(obj.settings.dedNoteTplV!==3&&(obj.settings.dedNoteTpl.trim()===OLD_DEFAULT_DED_NOTE_TPL||obj.settings.dedNoteTpl.trim()===''))?DEFAULT_DED_NOTE_TPL:obj.settings.dedNoteTpl;state.settings.dedNoteTplV=3;}
   if(obj.settings){state.settings.dedNoteInTxt=(typeof obj.settings.dedNoteInTxt==='boolean')?obj.settings.dedNoteInTxt:true;state.settings.dedNoteInConfirm=(typeof obj.settings.dedNoteInConfirm==='boolean')?obj.settings.dedNoteInConfirm:false;}
@@ -3936,6 +3941,105 @@ function _bindMndSolo(root){
       if(el.getAttribute('data-mnd-solo')==='실적공고')state.bid.국방실적공고=!!el.checked;
       save();refreshCombos();
     });
+  });
+}
+
+// ████ SECTION: 자사 단독 판정 — 전 적격기준 공통 (2026-12-10) ████
+// 한전·국방부는 전용 단독 판정표(renderKepcoSolo/renderMndSolo)가 있으므로 제외하고, 나머지 모든 적격기준
+// (조달청·지자체·LH·철도공단·도로공사·수자원공사·인천공항·사용자 추가 발주처)에서 자사(업체DB 자사 지정) 업체가
+// 공동도급 없이 단독(지분율 100%)으로 들어갔을 때 적격 통과 여부를 표시한다.
+// 판정은 새 산식을 만들지 않고, 조합 카드와 똑같은 calcSlot()에 '자사 1개사 100%' 가상 조합을 넣어 계산한다
+// — 조합 판정과 단독 판정의 기준이 어긋나지 않게 하기 위함.
+//  · 철도공단 100점제: 기술점수는 철도기술점수 DB에서 업체명이 같은 항목의 합산점수를 Func로 넣는다(railSoloScore와 동일).
+//  · 복합(전기+통신/소방): 자사의 참여종목에 해당 공종이 있으면 같은 업체를 분담 슬롯에도 넣고, 없으면 분담업체 누락으로 미달.
+//  · 지역: 지역 선택이 있으면 자사 소재지가 그 지역이어야 통과(한전·국방부 단독 판정과 같은 규칙).
+function genericSoloApplies(calc){return !!(calc&&calc.적격기준방식&&!calc.isKEPCO&&!calc.isMND);}
+function genericSoloCombo(c,calc){
+  var gj=calc.공종||'전기';
+  var main={grp:'실적',업체명:c.업체명,지분율:100};
+  if(calc.isRail&&!railIsFire(gj)){
+    var rt=(state.railTechDB||[]).find(function(e){return NFC(e.업체명)===NFC(c.업체명||'');});
+    if(rt)main.Func=railTechCompanyTotal(rt);
+  }
+  var slots=[main];
+  var need=(gj==='복합(전기+통신)')?'통신':(gj==='복합(전기+소방)')?'소방':null,damOK=null;
+  if(need){
+    damOK=(c.공사업종||'').indexOf(need)>=0;
+    if(damOK){var pd=getCompPerfData(c,need);slots.push({grp:need,업체명:c.업체명,지분율:0,시평액:Number(pd.시평액)||0,실적:Number(pd.실적5)||0});}
+  }
+  return{slots:slots,_solo:true,_damNeed:need,_damOK:damOK};
+}
+function genericSoloScore(c,calc){
+  var combo=genericSoloCombo(c,calc);
+  var r=calcSlot(combo,calc);
+  var row=r.ROW[0]||{};
+  var gj=isComplexGongjong(calc.공종)?'전기':(calc.공종||'전기');
+  var regs=getRegionList();
+  var regionOK=!regs.length||regionMatchCo(regs,c);
+  var gjOK=kepcoGongjongOK(c,gj);
+  var E6=kepcoAwareE6(calc);
+  var needPerf=(E6>0&&!(r.합산실적>E6))?E6:null; // 실적은 제한값 '초과'여야 통과(조달청 judge와 같은 부등호)
+  var needSi=(calc.E3>0&&!(r.합산시평>calc.E3))?calc.E3:null;
+  var needMaxShare=(row.over&&calc.E7>0)?calc.E7:null; // 최대지분율 100% 미만 = 시평액이 투찰금액에 못 미침
+  return{combo:combo,r:r,row:row,regionOK:regionOK,gjOK:gjOK,ok:!!r.적격&&regionOK&&gjOK,needPerf:needPerf,needSi:needSi,needMaxShare:needMaxShare,gj:gj};
+}
+var GEN_SOLO_OPEN_KEY='biddon_gensolo_open';
+function genSoloIsOpen(){try{return localStorage.getItem(GEN_SOLO_OPEN_KEY)!=='0';}catch(e){return true;}}
+function renderGenericSolo(calc){
+  var root=document.getElementById('gen-solo');if(!root)return;
+  if(!genericSoloApplies(calc)){root.style.display='none';root.innerHTML='';return;}
+  root.style.display='';
+  var b=state.bid,open=genSoloIsOpen();
+  var list=state.db.filter(function(c){return c.is자사;});
+  var okN=0,rowsData=list.map(function(c){var s=genericSoloScore(c,calc);if(s.ok)okN++;return{c:c,s:s};});
+  var head='<div data-gensolo-toggle style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;cursor:pointer;user-select:none'+(open?';margin-bottom:6px':'')+'" title="눌러서 펼치기/접기">'+
+    '<b style="color:#9a3412">'+(open?'▾':'▸')+' 🏢 자사 단독 판정 ('+esc(b.적격기준||'')+')</b>'+
+    (list.length?'<span class="small" style="color:'+(okN?'#047857':'#b91c1c')+';font-weight:700">통과 '+okN+' / '+list.length+'개사</span>':'')+
+    '</div>';
+  if(!open){root.innerHTML=head;_bindGenericSolo(root);return;}
+  if(!(calc.E5>0)){root.innerHTML=head+'<div class="small" style="color:#6b7280">추정가격을 입력하면 판정합니다.</div>';_bindGenericSolo(root);return;}
+  if(!list.length){root.innerHTML=head+'<div class="small" style="color:#6b7280">업체DB에 자사로 지정된 업체가 없습니다.</div>';_bindGenericSolo(root);return;}
+  var E6=kepcoAwareE6(calc);
+  var info='<div class="small" style="color:#4b5563;margin-bottom:6px">조합 카드와 같은 판정식에 자사 1개사를 지분율 100%로 넣어 계산 · 실적제한 '+(E6>0?FMT_NUM(Math.round(E6)):'-')+' · 시평제한 '+(calc.E3>0?FMT_NUM(Math.round(calc.E3)):'-')+' · 투찰금액(최대지분율 기준) '+(calc.E7>0?FMT_NUM(Math.round(calc.E7)):'-')+
+    (calc.isRail&&railScoreTier(calc.E5)&&!railIsFire(calc.공종)?' · 기술점수는 철도기술점수 DB(업체명 일치) 합산값 사용':'')+'</div>';
+  var th='padding:4px 6px;border-bottom:1px solid #fed7aa;font-size:11px;color:#9a3412;text-align:right;white-space:nowrap';
+  var td='padding:4px 6px;border-bottom:1px solid #ffedd5;font-size:12px;text-align:right;white-space:nowrap';
+  var showScore=calc.isLH||calc.isRail;
+  var rows=rowsData.map(function(o){
+    var c=o.c,s=o.s,r=s.r,row=s.row,reasons=[];
+    if(!s.regionOK)reasons.push('지역 불일치');
+    if(!s.gjOK)reasons.push(s.gj+' 미참여');
+    if(s.combo._damNeed&&!s.combo._damOK)reasons.push(s.combo._damNeed+' 미참여(분담업체 필요)');
+    if(!r.적격&&r.적격사유)reasons.push(r.적격사유);
+    if(s.needMaxShare)reasons.push('필요시평 '+FMT_NUM(Math.ceil(s.needMaxShare))+'(부족 '+FMT_NUM(Math.max(0,Math.ceil(s.needMaxShare-(Number(row.시평액)||0))))+')');
+    if(s.needPerf)reasons.push('필요실적 '+FMT_NUM(Math.ceil(s.needPerf))+' 초과(부족 '+FMT_NUM(Math.max(0,Math.ceil(s.needPerf-r.합산실적)))+')');
+    if(s.needSi&&!s.needMaxShare)reasons.push('시평 '+FMT_NUM(Math.ceil(s.needSi))+' 초과 필요');
+    var scoreTxt='-';
+    if(calc.isLH&&r.lh총점!=null)scoreTxt=FLOOR3(r.lh총점).toFixed(2);
+    else if(calc.isRail&&r.rail총점!=null)scoreTxt=r.rail총점.toFixed(2)+(r.rail기술면제?'':' <span style="font-size:10px;color:#6b7280">(기술 '+TRIMDEC(r.기술점수합계||0)+')</span>');
+    var verdict=s.ok?'<span class="badge b-ok">통과</span>':'<span class="badge b-bad">미달</span>';
+    var maxShare=Number(row.최대지분율_pct)||0;
+    return '<tr>'+
+      '<td style="'+td+';text-align:left;font-weight:700">'+esc(c.업체명)+'</td>'+
+      '<td style="'+td+'">'+FMT_NUM(Math.round(Number(row.시평액)||0))+'</td>'+
+      '<td style="'+td+';color:'+(s.needPerf?'#dc2626':'#111827')+'">'+FMT_NUM(Math.round(r.합산실적||0))+'</td>'+
+      '<td style="'+td+';color:'+(row.over?'#dc2626':'#111827')+'">'+(calc.jijaTier===1||calc.isDoRo||calc.isRail?'<span style="color:#6b7280">제한없음</span>':TRIMDEC(maxShare)+'%')+'</td>'+
+      '<td style="'+td+';color:'+((r.순신인도||0)<0?'#dc2626':'#111827')+'">'+TRIM3(r.순신인도||0)+'</td>'+
+      (showScore?'<td style="'+td+'">'+scoreTxt+'</td>':'')+
+      '<td style="'+td+';text-align:center">'+verdict+'</td>'+
+      '<td style="'+td+';text-align:left;color:#b91c1c;white-space:normal;min-width:180px">'+esc(reasons.join(' · '))+'</td></tr>';
+  }).join('');
+  root.innerHTML=head+info+'<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;background:#fff">'+
+    '<thead><tr><th style="'+th+';text-align:left">업체</th><th style="'+th+'">시평액</th><th style="'+th+'">실적('+(calc.use3yr?'3년':'5년')+')</th><th style="'+th+'">최대지분율</th><th style="'+th+'">순신인도</th>'+
+    (showScore?'<th style="'+th+'">'+(calc.isLH?'LH 점수':'철도 점수')+'</th>':'')+
+    '<th style="'+th+';text-align:center">판정</th><th style="'+th+';text-align:left">비고</th></tr></thead><tbody>'+rows+'</tbody></table></div>';
+  _bindGenericSolo(root);
+}
+function _bindGenericSolo(root){
+  var t=root.querySelector('[data-gensolo-toggle]');
+  if(t)t.addEventListener('click',function(){
+    try{localStorage.setItem(GEN_SOLO_OPEN_KEY,genSoloIsOpen()?'0':'1');}catch(e){}
+    withLegacyDBIfNeeded(function(){renderGenericSolo(calcBid());});
   });
 }
 
@@ -10790,6 +10894,7 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
   var calc=calcBid();
   renderKepcoSolo(calc); // 2026-10-27: 한전 일반공고 자사 단독 판정표
   renderMndSolo(calc); // 2026-12-07: 국방부 자사 단독 판정표
+  renderGenericSolo(calc); // 2026-12-10: 그 외 모든 적격기준 자사 단독 판정표
   var root=$('#combos');if(!root)return;
   // 2026-11-20: 한줄요약은 조합 카드마다가 아니라 조합 섹션 제목 우측에 한 번만 표시
   var _sumEl=document.getElementById('combo-summary');
@@ -12152,6 +12257,7 @@ function bind(){
           '<button type="button" class="settings-tabbtn" data-stab="companydb">🏢 업체DB</button>'+
           '<button type="button" class="settings-tabbtn" data-stab="bidinput">🗂️ 공고/적격</button>'+
           '<button type="button" class="settings-tabbtn" data-stab="combo">🤝 조합</button>'+
+          '<button type="button" class="settings-tabbtn" data-stab="agent">🤖 에이전트</button>'+
           (currentRole()==='super'?'<button type="button" class="settings-tabbtn" data-stab="extapps">🔗 외부앱</button>':'')+
           (isAdminOrAbove()?'<button type="button" class="settings-tabbtn" data-stab="accounts">👤 계정</button>':'')+
           (isAdminOrAbove()?(
@@ -12473,6 +12579,7 @@ function bind(){
             '</div>'+
           '</div>'+
         '</div>'+
+        '<div class="settings-tabpage" data-stabpage="agent" style="display:none">'+agentTabHTML()+'</div>'+
         (currentRole()==='super'?(
         '<div class="settings-tabpage" data-stabpage="extapps" style="display:none">'+
           '<div style="margin:12px 16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc">'+
@@ -12999,6 +13106,7 @@ function bind(){
           };
         });
       })();
+      bindAgentTab(mr); // 2026-12-10 설정 > 에이전트
       // 설정 탭 전환
       function switchStab(tab){
         mr.querySelectorAll('.settings-tabbtn').forEach(function(b){b.classList.toggle('active',b.dataset.stab===tab);});
@@ -14580,6 +14688,155 @@ function bindLoginUI(){
   if(usageBtn)usageBtn.addEventListener('click',openUsageGuide);
 }
 
+// ████ SECTION: 에이전트(비다이) — 설정·활성화 (2026-12-10) ████
+// 설정 > 🤖 에이전트 탭에 에이전트 실행에 필요한 설정을 모은다. 상단 '🤖 에이전트' 버튼으로 켜고 끈다.
+//  · 앱 시작 시 자동 활성화(state.settings.agent.autoStart) — 기본값 해제(꺼짐).
+//  · 일반 설정(state.settings.agent)은 Gist 동기화로 다른 기기와 공유된다.
+//  · 인증키(공공데이터포털 서비스키·Gemini API 키)는 동기화 키(APP_KEY)와 같은 방식으로 이 기기 localStorage에만
+//    저장하고 클라우드에 올리지 않는다.
+//  · 공고 수집·판정 엔진은 아직 없다(claude/biddai_agent_plan_2026-12-09.md 진행 순서 2단계). 지금 버튼은
+//    활성 상태와 설정 점검(인증키·수집 대상 등)만 하고 공고를 수집하지 않는다 — agentTick()이 엔진 연결 지점.
+var AGENT_SOURCES=[['g2b','나라장터(조달청 입찰공고)'],['lh','LH 입찰공고'],['d2b','국방(D2B 군수품조달)'],['kogas','한국가스공사 입찰정보']];
+var AGENT_GONGJONG=['전기','통신','소방'];
+var AGENT_DEFAULTS={autoStart:false,runAt:'browser',sources:{g2b:true,lh:false,d2b:false,kogas:false},intervalMin:60,
+  gongjong:{전기:true,통신:false,소방:false},minEok:'',maxEok:'',regions:'',excludeKw:'',includeKw:'',
+  judgeSolo:true,judgeCombo:false,notifyApp:true,notifyPassOnly:true,quietNight:true,llm:'none'};
+function agentSettings(){
+  var a=state.settings.agent;
+  if(!a||typeof a!=='object')a=state.settings.agent={};
+  Object.keys(AGENT_DEFAULTS).forEach(function(k){
+    var d=AGENT_DEFAULTS[k];
+    if(d&&typeof d==='object'){if(!a[k]||typeof a[k]!=='object')a[k]={};Object.keys(d).forEach(function(kk){if(a[k][kk]===undefined)a[k][kk]=d[kk];});}
+    else if(a[k]===undefined)a[k]=d;
+  });
+  return a;
+}
+var AGENT_KEYS_LS='biddon_agent_keys_v1';
+function agentKeys(){try{var o=JSON.parse(localStorage.getItem(AGENT_KEYS_LS)||'{}');return(o&&typeof o==='object')?o:{};}catch(e){return{};}}
+function setAgentKey(name,val){var o=agentKeys();if(val)o[name]=val;else delete o[name];try{localStorage.setItem(AGENT_KEYS_LS,JSON.stringify(o));}catch(e){}}
+var AGENT_RT={active:false,startedAt:null,timer:null,lastTick:null,issues:[]};
+// 실행 전 점검 — 엔진이 붙으면 이 목록이 비어 있어야 수집을 시작한다.
+function agentPreflight(){
+  var a=agentSettings(),k=agentKeys(),out=[];
+  if(!Object.keys(a.sources).some(function(s){return a.sources[s];}))out.push('수집 대상 기관이 하나도 선택되지 않았습니다');
+  if(!k.dataGoKr)out.push('공공데이터포털 인증키가 이 기기에 없습니다');
+  if(a.llm==='gemini'&&!k.gemini)out.push('Gemini API 키가 이 기기에 없습니다(LLM 보조를 쓰지 않으면 무시)');
+  if(!AGENT_GONGJONG.some(function(g){return a.gongjong[g];}))out.push('수집할 공종이 하나도 선택되지 않았습니다');
+  return out;
+}
+function agentTick(){
+  // 엔진 연결 지점: 공고 수집 → extractBidFields → calcBid/단독·조합 판정 → 알림. (미구현)
+  AGENT_RT.lastTick=new Date();AGENT_RT.issues=agentPreflight();
+  renderAgentBtn();
+}
+function agentSetActive(on,opts){
+  opts=opts||{};
+  if(on===AGENT_RT.active)return;
+  AGENT_RT.active=!!on;
+  if(AGENT_RT.timer){clearInterval(AGENT_RT.timer);AGENT_RT.timer=null;}
+  if(on){
+    AGENT_RT.startedAt=new Date();
+    var a=agentSettings();
+    var min=Math.max(10,Number(a.intervalMin)||60);
+    agentTick();
+    AGENT_RT.timer=setInterval(agentTick,min*60*1000);
+    if(!opts.silent){
+      var iss=AGENT_RT.issues;
+      toast('🤖 에이전트 활성화'+(iss.length?' — 설정 확인 필요 '+iss.length+'건(설정 > 에이전트)':' — 공고 수집 엔진은 아직 준비 중입니다'),iss.length?'bad':'ok');
+    }
+  } else {
+    AGENT_RT.startedAt=null;
+    if(!opts.silent)toast('🤖 에이전트 비활성화','ok');
+  }
+  renderAgentBtn();
+}
+function renderAgentBtn(){
+  var btn=document.getElementById('btn-nav-agent');if(!btn)return;
+  var on=AGENT_RT.active,iss=on?AGENT_RT.issues:[];
+  btn.innerHTML='🤖 에이전트 '+(on?'ON':'OFF');
+  btn.style.background=on?(iss.length?'#d97706':'#16a34a'):'#475569';
+  btn.title=on?('에이전트 활성 중(시작 '+(AGENT_RT.startedAt?AGENT_RT.startedAt.toLocaleTimeString('ko-KR'):'')+') — 눌러서 끄기'+(iss.length?'\n설정 확인 필요:\n· '+iss.join('\n· '):'')+'\n※ 공고 수집 엔진은 아직 준비 중'):'에이전트 꺼짐 — 눌러서 켜기 (앱 시작 시 자동 활성화 여부는 설정 > 에이전트)';
+}
+function initAgentOnBoot(){
+  var btn=document.getElementById('btn-nav-agent');
+  if(btn&&!btn._agentBound){btn._agentBound=true;btn.addEventListener('click',function(){agentSetActive(!AGENT_RT.active);});}
+  if(window.__VIEW_ONLY){if(btn)btn.style.display='none';return;}
+  var a=agentSettings();
+  renderAgentBtn();
+  if(a.autoStart)agentSetActive(true,{silent:true});
+}
+function agentTabHTML(){
+  var a=agentSettings(),k=agentKeys();
+  var sec='margin-top:16px;padding-top:14px;border-top:1px dashed #e5e7eb';
+  var h='font-weight:700;font-size:13px;color:#1e293b;margin-bottom:8px';
+  var lab='font-size:12px;color:#374151;display:inline-flex;align-items:center;gap:4px;cursor:pointer;margin-right:12px';
+  var inp='padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-size:12px;font-family:inherit';
+  var note='font-size:11px;color:#6b7280;margin-top:6px;line-height:1.6';
+  function chk(id,v,t){return '<label style="'+lab+'"><input type="checkbox" data-agent="'+id+'"'+(v?' checked':'')+'>'+t+'</label>';}
+  return '<div style="padding:14px 16px 18px">'+
+    '<div style="'+h+'">🤖 실행</div>'+
+    chk('autoStart',a.autoStart,'앱 실행 시 에이전트 자동 활성화')+
+    '<div style="'+note+'">기본값은 꺼짐입니다. 꺼 두면 상단 <b>🤖 에이전트</b> 버튼을 눌러야 켜집니다. 상단 버튼으로 켜고 끄는 것은 이번 실행에만 적용되고, 이 설정은 바뀌지 않습니다.</div>'+
+    '<div style="margin-top:8px;font-size:12px;color:#374151;display:flex;align-items:center;gap:6px;flex-wrap:wrap">실행 위치 '+
+      '<select data-agent="runAt" style="'+inp+'"><option value="browser"'+(a.runAt==='browser'?' selected':'')+'>이 앱(브라우저가 켜져 있을 때만)</option><option value="external"'+(a.runAt==='external'?' selected':'')+'>외부(GitHub Actions·NAS·PC — 앱은 결과만 표시)</option></select>'+
+      ' 수집 주기 <input type="number" data-agent="intervalMin" min="10" step="10" value="'+esc(String(a.intervalMin))+'" style="width:60px;text-align:right;'+inp+'">분</div>'+
+    '<div style="'+sec+'"><div style="'+h+'">📥 수집 대상</div>'+
+      AGENT_SOURCES.map(function(s){return chk('src.'+s[0],a.sources[s[0]],s[1]);}).join('')+
+      '<div style="'+note+'">공공데이터포털 API로 수집합니다. 한전(SRM)은 공개 API가 없어 대상에서 뺐습니다.</div></div>'+
+    '<div style="'+sec+'"><div style="'+h+'">🔎 공고 필터</div>'+
+      '<div style="font-size:12px;color:#374151">공종 '+AGENT_GONGJONG.map(function(g){return chk('gj.'+g,a.gongjong[g],g);}).join('')+'</div>'+
+      '<div style="font-size:12px;color:#374151;margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">추정가격 '+
+        '<input type="number" data-agent="minEok" min="0" step="0.1" value="'+esc(String(a.minEok))+'" placeholder="하한" style="width:70px;text-align:right;'+inp+'">억 ~ '+
+        '<input type="number" data-agent="maxEok" min="0" step="0.1" value="'+esc(String(a.maxEok))+'" placeholder="상한" style="width:70px;text-align:right;'+inp+'">억 (비우면 제한 없음)</div>'+
+      '<div style="font-size:12px;color:#374151;margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">지역 <input type="text" data-agent="regions" value="'+esc(a.regions)+'" placeholder="예: 대전, 충남, 세종 (비우면 전체)" style="width:260px;'+inp+'"></div>'+
+      '<div style="font-size:12px;color:#374151;margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">포함 키워드 <input type="text" data-agent="includeKw" value="'+esc(a.includeKw)+'" placeholder="쉼표 구분, 비우면 전체" style="width:220px;'+inp+'"></div>'+
+      '<div style="font-size:12px;color:#374151;margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">제외 키워드 <input type="text" data-agent="excludeKw" value="'+esc(a.excludeKw)+'" placeholder="예: 유지보수, 단가" style="width:220px;'+inp+'"></div></div>'+
+    '<div style="'+sec+'"><div style="'+h+'">⚖️ 판정</div>'+
+      chk('judgeSolo',a.judgeSolo,'자사 단독 판정')+chk('judgeCombo',a.judgeCombo,'조합 후보 추천(자동분배)')+
+      '<div style="'+note+'">판정은 앱의 기존 판정식(조합 카드·자사 단독 판정과 동일)으로 합니다. 투찰 제출과 협정·확정메세지 발송은 자동으로 하지 않습니다.</div></div>'+
+    '<div style="'+sec+'"><div style="'+h+'">🔔 알림</div>'+
+      chk('notifyApp',a.notifyApp,'앱 알림 목록(🔔)에 표시')+chk('notifyPassOnly',a.notifyPassOnly,'자사 단독 통과 공고만 알림')+chk('quietNight',a.quietNight,'야간(22시~07시) 알림 보류')+'</div>'+
+    '<div style="'+sec+'"><div style="'+h+'">🧠 LLM 보조(공고문 해석)</div>'+
+      '<select data-agent="llm" style="'+inp+'"><option value="none"'+(a.llm==='none'?' selected':'')+'>사용 안 함(정규식만)</option><option value="gemini"'+(a.llm==='gemini'?' selected':'')+'>Gemini 무료 등급</option></select>'+
+      '<div style="'+note+'">Gemini 무료 등급은 입력 내용이 Google 제품 개선에 쓰이고 사람이 검토할 수 있습니다. 공고문(공개 자료)만 보내고 업체DB는 보내지 않습니다. 점수 계산은 LLM에 맡기지 않습니다.</div></div>'+
+    '<div style="'+sec+'"><div style="'+h+'">🔑 인증키 (이 기기에만 저장)</div>'+
+      '<div style="font-size:12px;color:#374151;display:flex;align-items:center;gap:6px;flex-wrap:wrap">공공데이터포털 서비스키 <input type="password" data-agent-key="dataGoKr" value="'+esc(k.dataGoKr||'')+'" placeholder="일반 인증키(Decoding)" autocomplete="off" style="width:280px;'+inp+'"></div>'+
+      '<div style="font-size:12px;color:#374151;margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Gemini API 키 <input type="password" data-agent-key="gemini" value="'+esc(k.gemini||'')+'" placeholder="LLM 보조 사용 시" autocomplete="off" style="width:280px;'+inp+'"></div>'+
+      '<div style="'+note+'">인증키는 Gist 동기화로 올라가지 않고 이 브라우저에만 저장됩니다. 다른 기기에서는 다시 입력해야 합니다.</div></div>'+
+    '<div style="'+sec+'"><div style="'+h+'">📋 상태</div><div id="agent-status" style="font-size:12px;color:#374151;line-height:1.7"></div></div>'+
+  '</div>';
+}
+function renderAgentStatus(mr){
+  var el=(mr||document).querySelector('#agent-status');if(!el)return;
+  var iss=agentPreflight();
+  el.innerHTML='현재: <b style="color:'+(AGENT_RT.active?'#16a34a':'#475569')+'">'+(AGENT_RT.active?'활성':'꺼짐')+'</b>'+
+    (AGENT_RT.lastTick?' · 마지막 점검 '+AGENT_RT.lastTick.toLocaleTimeString('ko-KR'):'')+'<br>'+
+    (iss.length?'<span style="color:#b45309">설정 확인 필요: '+iss.map(esc).join(' / ')+'</span>':'<span style="color:#047857">설정 점검 통과</span>')+'<br>'+
+    '<span style="color:#6b7280">공고 수집·판정 엔진은 아직 연결되지 않았습니다. 지금은 설정 저장과 켜기/끄기만 동작합니다.</span>';
+}
+function bindAgentTab(mr){
+  var page=mr.querySelector('[data-stabpage="agent"]');if(!page)return;
+  var a=agentSettings();
+  page.querySelectorAll('[data-agent]').forEach(function(el){
+    el.addEventListener('change',function(){
+      var key=el.getAttribute('data-agent');
+      if(key.indexOf('src.')===0)a.sources[key.slice(4)]=!!el.checked;
+      else if(key.indexOf('gj.')===0)a.gongjong[key.slice(3)]=!!el.checked;
+      else if(el.type==='checkbox')a[key]=!!el.checked;
+      else if(key==='intervalMin'){var v=Math.max(10,Math.round(Number(el.value)||60));el.value=v;a.intervalMin=v;if(AGENT_RT.active){agentSetActive(false,{silent:true});agentSetActive(true,{silent:true});}}
+      else if(key==='minEok'||key==='maxEok'){var n=el.value===''?'':Math.max(0,Number(el.value));a[key]=(n===''||isNaN(n))?'':n;}
+      else a[key]=el.value;
+      save();
+      if(AGENT_RT.active)agentTick();
+      renderAgentStatus(mr);
+    });
+  });
+  page.querySelectorAll('[data-agent-key]').forEach(function(el){
+    el.addEventListener('change',function(){setAgentKey(el.getAttribute('data-agent-key'),(el.value||'').trim());if(AGENT_RT.active)agentTick();renderAgentStatus(mr);});
+  });
+  renderAgentStatus(mr);
+}
+
 // ████ SECTION: BOOT (앱 초기화 진입점) ████
 // 2026-10-01: 매월 첫 앱 실행(로그인 후 boot) 시 "기준월 확인" 알림. 달마다 1회(브라우저별 localStorage 키에 'YYYY-MM' 기록).
 // 기준월(#in-기준월, state.bid._기준월)은 일자리가점/신용평가/안전보건 재계산 기준이라 월이 바뀌면 재확인이 필요함.
@@ -14648,6 +14905,7 @@ function boot(){
   checkTempCompanyAlertOnBoot();
   checkSyncSizeOnBoot();
   checkRefYMNoticeOnBoot();
+  initAgentOnBoot(); // 2026-12-10 에이전트: 설정의 '앱 실행 시 자동 활성화'(기본 꺼짐)
   initMemoAlarmWatcher();
   initBackupOnBoot();
   enableModalDrag();
