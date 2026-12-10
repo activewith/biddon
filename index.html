@@ -544,7 +544,10 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
     <div class="panel">
       <h2>2. 조합 (기본 2개 · 필요 시 추가, 슬롯은 최대 5)
         <span id="combo-summary" style="font-size:11px;color:#6b7280;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto"></span>
-        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto" title="체크 시 모든 조합의 확정메세지 맨 아래에 최대지분율 계산 근거(시평÷투찰예상=최대지분%)를 표기">
+        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto;color:#b45309;font-weight:700" title="체크 후 조합결과TXT를 누르면 내 구성과 자사 최적 조합 제안을 좌우로 비교합니다(우선순위·허용폭은 설정 > 조합 > 자사 최적 조합 제안)">
+          <input type="checkbox" id="chk-자사최적제안">자사최적제안
+        </label>
+        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 모든 조합의 확정메세지 맨 아래에 최대지분율 계산 근거(시평÷투찰예상=최대지분%)를 표기">
           <input type="checkbox" id="chk-표시최대지분">최대지분
         </label>
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 조합결과TXT의 모든 조합 우측에 시평 합산액을 표시">
@@ -1119,6 +1122,7 @@ function gistApplyData(obj){
   if(obj.settings&&obj.settings.eligTables&&typeof obj.settings.eligTables==='object'){state.settings.eligTables=obj.settings.eligTables;state.settings.eligTablesUpdated=obj.settings.eligTablesUpdated||new Date().toISOString();applyEligTablesFromSettings();}
   if(obj.settings&&Array.isArray(obj.settings.customInstitutions)){state.settings.customInstitutions=obj.settings.customInstitutions;applyCustomInstitutionsFromSettings();}
   if(obj.settings&&obj.settings.agent&&typeof obj.settings.agent==='object')state.settings.agent=JSON.parse(JSON.stringify(obj.settings.agent));
+  if(obj.settings&&obj.settings.jasaOpt&&typeof obj.settings.jasaOpt==='object')state.settings.jasaOpt=JSON.parse(JSON.stringify(obj.settings.jasaOpt));
   if(obj.settings&&obj.settings._A조건초기화월!=null)state.settings._A조건초기화월=obj.settings._A조건초기화월;
   if(obj.settings&&typeof obj.settings.dedNoteTpl==='string'){state.settings.dedNoteTpl=(obj.settings.dedNoteTplV!==3&&(obj.settings.dedNoteTpl.trim()===OLD_DEFAULT_DED_NOTE_TPL||obj.settings.dedNoteTpl.trim()===''))?DEFAULT_DED_NOTE_TPL:obj.settings.dedNoteTpl;state.settings.dedNoteTplV=3;}
   if(obj.settings){state.settings.dedNoteInTxt=(typeof obj.settings.dedNoteInTxt==='boolean')?obj.settings.dedNoteInTxt:true;state.settings.dedNoteInConfirm=(typeof obj.settings.dedNoteInConfirm==='boolean')?obj.settings.dedNoteInConfirm:false;}
@@ -1744,6 +1748,7 @@ function restoreStateFromBackupObj(obj){
   if(obj.settings&&obj.settings.eligTables&&typeof obj.settings.eligTables==='object'){state.settings.eligTables=obj.settings.eligTables;state.settings.eligTablesUpdated=obj.settings.eligTablesUpdated||new Date().toISOString();applyEligTablesFromSettings();}
   if(obj.settings&&Array.isArray(obj.settings.customInstitutions)){state.settings.customInstitutions=obj.settings.customInstitutions;applyCustomInstitutionsFromSettings();}
   if(obj.settings&&obj.settings.agent&&typeof obj.settings.agent==='object')state.settings.agent=JSON.parse(JSON.stringify(obj.settings.agent));
+  if(obj.settings&&obj.settings.jasaOpt&&typeof obj.settings.jasaOpt==='object')state.settings.jasaOpt=JSON.parse(JSON.stringify(obj.settings.jasaOpt));
   if(obj.settings&&obj.settings._A조건초기화월!=null)state.settings._A조건초기화월=obj.settings._A조건초기화월;
   if(obj.settings&&typeof obj.settings.dedNoteTpl==='string'){state.settings.dedNoteTpl=(obj.settings.dedNoteTplV!==3&&(obj.settings.dedNoteTpl.trim()===OLD_DEFAULT_DED_NOTE_TPL||obj.settings.dedNoteTpl.trim()===''))?DEFAULT_DED_NOTE_TPL:obj.settings.dedNoteTpl;state.settings.dedNoteTplV=3;}
   if(obj.settings){state.settings.dedNoteInTxt=(typeof obj.settings.dedNoteInTxt==='boolean')?obj.settings.dedNoteInTxt:true;state.settings.dedNoteInConfirm=(typeof obj.settings.dedNoteInConfirm==='boolean')?obj.settings.dedNoteInConfirm:false;}
@@ -1836,6 +1841,7 @@ function load(){
   if(obj.settings&&obj.settings.eligTables&&typeof obj.settings.eligTables==='object'){state.settings.eligTables=obj.settings.eligTables;state.settings.eligTablesUpdated=obj.settings.eligTablesUpdated||null;applyEligTablesFromSettings();}
   if(obj.settings&&Array.isArray(obj.settings.customInstitutions)){state.settings.customInstitutions=obj.settings.customInstitutions;applyCustomInstitutionsFromSettings();}
   if(obj.settings&&obj.settings.agent&&typeof obj.settings.agent==='object')state.settings.agent=JSON.parse(JSON.stringify(obj.settings.agent));
+  if(obj.settings&&obj.settings.jasaOpt&&typeof obj.settings.jasaOpt==='object')state.settings.jasaOpt=JSON.parse(JSON.stringify(obj.settings.jasaOpt));
   if(obj.settings&&obj.settings._A조건초기화월!=null)state.settings._A조건초기화월=obj.settings._A조건초기화월;
   if(obj.settings&&typeof obj.settings.dedNoteTpl==='string'){state.settings.dedNoteTpl=(obj.settings.dedNoteTplV!==3&&(obj.settings.dedNoteTpl.trim()===OLD_DEFAULT_DED_NOTE_TPL||obj.settings.dedNoteTpl.trim()===''))?DEFAULT_DED_NOTE_TPL:obj.settings.dedNoteTpl;state.settings.dedNoteTplV=3;}
   if(obj.settings){state.settings.dedNoteInTxt=(typeof obj.settings.dedNoteInTxt==='boolean')?obj.settings.dedNoteInTxt:true;state.settings.dedNoteInConfirm=(typeof obj.settings.dedNoteInConfirm==='boolean')?obj.settings.dedNoteInConfirm:false;}
@@ -9843,7 +9849,7 @@ function sortComboRowsForDisplay(rows,nameFn){
   });
   return [rest[repIdx]].concat(others,dam);
 }
-function exportCombosText(){ return withLegacyDBIfNeeded(function(){
+function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
   var b=state.bid; var c=calcBid();
   // 1. 헤더. 2026-09-01 버그수정: 메모칸(협정메세지)에 내용을 넣으면 자동헤더(공고명/공고번호/추정가격/마감일)가
   // 통째로 사라지고 메모 내용만 남던 문제 발견 → 이후 "헤더+메모 병기"로 고쳤으나, 메모는 유저 개인 참고용일 뿐
@@ -10185,6 +10191,241 @@ function exportCombosText(){ return withLegacyDBIfNeeded(function(){
     toast('TXT 저장 완료','ok');
   };
 }); }
+
+// ████ SECTION: 자사 최적 조합 제안 (2026-12-10) ████
+// 설정 > 조합 > '자사 최적 조합 제안'에서 우선순위(자사 지분율 최대 / 신인도 가점 의존 최소 / 신용평가 대체 구성 후순위)와
+// 지분율 허용폭·탐색 단위를 정하고, 조합 섹션 '자사최적제안'을 체크한 채 조합결과TXT를 누르면 내 구성과 제안 구성을 좌우로 비교한다.
+//  · 탐색 범위: 비자사 업체는 그대로 두고, 자사 슬롯의 업체를 자사 업체 중에서 바꿔 보며(조합 안 중복 제외) 분담 외 슬롯의
+//    지분율을 탐색 단위로 다시 나눈다. 판정은 calcSlot()(조합 카드와 같은 판정식)으로 하고 적격인 구성만 후보로 삼는다.
+//  · 지분 한도: 최소지분율 이상, 시평 기반 최대지분율 이하(제한 없는 기준은 생략), 비자사 업체는 약정지분율이 있으면 그 이하.
+//  · 신인도 가점 의존 = 조합 감점환산(신용등급 대체 후). 0이면 가점 없이도 순신인도 0 이상 — 적을수록 좋음.
+//  · 신용평가 대체 구성 = 경영상태 감점 대신 신용등급을 적용한 업체 수 — 적을수록 좋음.
+//  · 허용폭 T(%p): 자사 지분율 차이가 T 미만이면 같은 것으로 보고 다른 조건을 따른다. 반대로 상위 조건을 지키려면
+//    자사 지분율을 T 이상 잃는 경우에는 자사 지분율이 큰 구성을 남긴다(사용자 예: 신용평가 1순위·자사지분 2순위, 차이 5% 미만이면 신용평가 미적용 구성).
+var JASA_OPT_CRITERIA={share:'자사 지분율 최대',sinindo:'신인도 가점 의존 최소',credit:'신용평가 대체 구성 후순위'};
+var JASA_OPT_DEFAULTS={order:['share','sinindo','credit'],tol:5,step:1,defaultOn:false};
+function jasaOptSettings(){
+  var o=state.settings.jasaOpt;
+  if(!o||typeof o!=='object')o=state.settings.jasaOpt={};
+  var ord=Array.isArray(o.order)?o.order.filter(function(k){return JASA_OPT_CRITERIA[k];}):[];
+  Object.keys(JASA_OPT_CRITERIA).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});
+  o.order=ord;
+  if(!(Number(o.tol)>=0))o.tol=JASA_OPT_DEFAULTS.tol;
+  if([1,2,5,10].indexOf(Number(o.step))<0)o.step=JASA_OPT_DEFAULTS.step;
+  if(typeof o.defaultOn!=='boolean')o.defaultOn=JASA_OPT_DEFAULTS.defaultOn;
+  return o;
+}
+function jasaOptChecked(){var v=state.bid&&state.bid.자사최적제안;return (typeof v==='boolean')?v:jasaOptSettings().defaultOn;}
+function _jasaDb(name){return state.db.find(function(x){return x.업체명===name;});}
+function _jasaSlotFromDb(base,cc){
+  var pd=getCompPerfData(cc,'전기');
+  return Object.assign({},base,{업체명:cc.업체명,실적Override:false,시평액Override:false,신인도Override:false,감점Override:false,
+    시평액:Number(pd.시평액)||0,실적:Number(pd.실적5)||0,개별최대지분율:cc.개별최대지분율!=null?cc.개별최대지분율:null,Func:null});
+}
+// 후보 목록에서 우선순위·허용폭 규칙으로 하나를 고른다.
+function jasaOptPick(cands,order,tol,ref){
+  if(!cands.length)return null;
+  var eps=1e-6,S=cands.slice();
+  order.forEach(function(k){
+    if(S.length<=1)return;
+    if(k==='share'){
+      var mx=Math.max.apply(null,S.map(function(c){return c.share;}));
+      S=S.filter(function(c){return c.share>mx-tol+eps||(tol<=0&&c.share>=mx-eps);});
+    } else {
+      var best=Math.min.apply(null,S.map(function(c){return c[k];}));
+      var G=S.filter(function(c){return c[k]<=best+eps;});
+      var gMax=Math.max.apply(null,G.map(function(c){return c.share;}));
+      var keep=S.filter(function(c){return c[k]>best+eps&&tol>0&&c.share>=gMax+tol-eps;});
+      S=G.concat(keep);
+    }
+  });
+  S.sort(function(a,b){
+    for(var i=0;i<order.length;i++){var k=order[i];var d=(k==='share')?(b.share-a.share):(a[k]-b[k]);if(Math.abs(d)>1e-6)return d;}
+    if(Math.abs(b.share-a.share)>1e-6)return b.share-a.share;
+    return a.diff-b.diff; // 그 외엔 사용자 구성과 가장 비슷한 것
+  });
+  return S[0];
+}
+function jasaOptimizeCombo(combo,calc,cfg){
+  cfg=cfg||jasaOptSettings();
+  if(combo.비교)return{skip:'비교 조합'};
+  var used=[];combo.slots.forEach(function(s,i){if((s.업체명||'').trim()&&!isDamGrp(s.grp))used.push(i);});
+  if(!used.length)return{skip:'업체 없음'};
+  var jasaIdx=used.filter(function(i){var d=_jasaDb(combo.slots[i].업체명);return d&&d.is자사;});
+  if(!jasaIdx.length)return{skip:'자사 없음'};
+  var cc=comboCalcFor(combo,calc);
+  var 최대무시=(cc.jijaTier===1)||cc.isRail||cc.isDoRo||cc.isKEPCO;
+  var minPct=Math.max(0,Number(state.bid.최소지분율)||0);
+  var jasaAll=state.db.filter(function(c){return c.is자사;});
+  var others=used.filter(function(i){return jasaIdx.indexOf(i)<0;}).map(function(i){return combo.slots[i].업체명;});
+  // 자사 슬롯별 후보 업체 조합(중복 없이)
+  var assigns=[];
+  (function rec(p,picked){
+    if(p===jasaIdx.length){assigns.push(picked.slice());return;}
+    jasaAll.forEach(function(c){if(others.indexOf(c.업체명)>=0||picked.indexOf(c.업체명)>=0)return;picked.push(c.업체명);rec(p+1,picked);picked.pop();});
+  })(0,[]);
+  var userShares=combo.slots.map(function(s){return Number(s.지분율)||0;});
+  var userJasa=jasaIdx.map(function(i){return combo.slots[i].업체명;});
+  var k=used.length,steps=[1,2,5,10],stepIdx=Math.max(0,steps.indexOf(Number(cfg.step)));
+  function estimate(st){var n=Math.floor(100/st);var e=1;for(var i=1;i<k;i++)e=e*(n+i)/i;return e;} // 상한 추정
+  while(stepIdx<steps.length-1&&estimate(steps[stepIdx])*assigns.length>40000)stepIdx++;
+  var step=steps[stepIdx];
+  var cands=[],evals=0;
+  assigns.forEach(function(names){
+    var tmp=Object.assign({},combo,{slots:combo.slots.map(function(s){return Object.assign({},s);})});
+    jasaIdx.forEach(function(si,j){
+      if(names[j]!==combo.slots[si].업체명){
+        tmp.slots[si]=_jasaSlotFromDb(combo.slots[si],_jasaDb(names[j]));
+        if(cc.isRail&&!railIsFire(cc.공종)){var rt=(state.railTechDB||[]).find(function(e){return NFC(e.업체명)===NFC(names[j]);});if(rt)tmp.slots[si].Func=railTechCompanyTotal(rt);}
+      }
+    });
+    // 슬롯별 지분 한도
+    var probe=calcSlot(tmp,cc);
+    var lo=[],hi=[];
+    used.forEach(function(si,j){
+      var row=probe.ROW[si];
+      var h=100;
+      if(!최대무시)h=Math.min(h,Math.floor((Number(row.최대지분율_pct)||0)+1e-9));
+      if(jasaIdx.indexOf(si)<0){var ag=tmp.slots[si].개별최대지분율;if(ag!=null&&ag!==''&&!isNaN(ag)&&Number(ag)>0)h=Math.min(h,Number(ag));}
+      lo.push(Math.max(minPct,step));hi.push(h);
+    });
+    var cur=new Array(k);
+    (function rec(j,rem){
+      if(j===k-1){
+        if(rem<lo[j]-1e-9||rem>hi[j]+1e-9)return;
+        cur[j]=rem;
+        used.forEach(function(si,q){tmp.slots[si].지분율=cur[q];});
+        evals++;
+        var r=calcSlot(tmp,cc);
+        if(!r.적격)return;
+        var share=jasaIdx.reduce(function(a,si){return a+(Number(tmp.slots[si].지분율)||0);},0);
+        var cred=r.ROW.filter(function(x){return !isDamGrp(x.grp)&&(x.업체명||'').trim()&&x.creditApplied;}).length;
+        var diff=tmp.slots.reduce(function(a,s,i){return a+Math.abs((Number(s.지분율)||0)-userShares[i]);},0)+(names.join('|')===userJasa.join('|')?0:1000);
+        cands.push({share:share,sinindo:Math.round((r.감점환산||0)*1e6)/1e6,credit:cred,diff:diff,names:names.slice(),shares:cur.slice(),r:r});
+        return;
+      }
+      var restMin=0,restMax=0;for(var q=j+1;q<k;q++){restMin+=lo[q];restMax+=hi[q];}
+      var start=Math.ceil(lo[j]/step)*step;
+      for(var v=start;v<=hi[j]+1e-9;v+=step){
+        var left=rem-v;if(left<restMin-1e-9)break;if(left>restMax+1e-9)continue;
+        cur[j]=v;rec(j+1,left);
+      }
+    })(0,100);
+  });
+  var best=jasaOptPick(cands,cfg.order,Number(cfg.tol)||0);
+  var userR=calcSlot(combo,cc);
+  var userMetric={share:jasaIdx.reduce(function(a,si){return a+(Number(combo.slots[si].지분율)||0);},0),sinindo:userR.감점환산||0,
+    credit:userR.ROW.filter(function(x){return !isDamGrp(x.grp)&&(x.업체명||'').trim()&&x.creditApplied;}).length,적격:!!userR.적격};
+  if(!best)return{none:true,step:step,evals:evals,user:userMetric};
+  var out=Object.assign({},combo,{slots:combo.slots.map(function(s){return Object.assign({},s);})});
+  jasaIdx.forEach(function(si,j){if(best.names[j]!==combo.slots[si].업체명){out.slots[si]=_jasaSlotFromDb(combo.slots[si],_jasaDb(best.names[j]));if(cc.isRail&&!railIsFire(cc.공종)){var rt=(state.railTechDB||[]).find(function(e){return NFC(e.업체명)===NFC(best.names[j]);});if(rt)out.slots[si].Func=railTechCompanyTotal(rt);}}});
+  used.forEach(function(si,q){out.slots[si].지분율=best.shares[q];out.slots[si].isRec=true;});
+  var changed=used.some(function(si){return out.slots[si].업체명!==combo.slots[si].업체명||Math.abs((Number(out.slots[si].지분율)||0)-(Number(combo.slots[si].지분율)||0))>1e-9;});
+  return{combo:out,best:best,user:userMetric,changed:changed,step:step,evals:evals,cands:cands.length};
+}
+function jasaOptimizeAll(){ return withLegacyDBIfNeeded(function(){
+  var calc=calcBid(),cfg=jasaOptSettings();
+  return state.combos.map(function(c){return jasaOptimizeCombo(c,calc,cfg);});
+}); }
+function _jasaOptMetricTxt(m){return '자사 '+TRIMDEC(m.share)+'% · 가점의존 '+TRIM3(m.sinindo)+' · 신용대체 '+m.credit+'개사';}
+function jasaOptSummaryLines(res){
+  var lines=[];
+  res.forEach(function(o,ci){
+    var label='조합 #'+(ci+1);
+    if(!o||o.skip){if(o&&o.skip==='자사 없음')lines.push(label+': 자사 업체 없음 — 그대로');return;}
+    if(o.none){lines.push(label+': 적격 구성 없음(탐색 단위 '+o.step+'%) — 그대로');return;}
+    if(!o.changed){lines.push(label+': 현재 구성이 최적('+_jasaOptMetricTxt(o.best)+')');return;}
+    var orig=state.combos[ci];
+    var parts=[];
+    o.combo.slots.forEach(function(s,si){
+      var u=orig.slots[si];if(!(s.업체명||'').trim()||isDamGrp(s.grp))return;
+      if(s.업체명!==u.업체명)parts.push(u.업체명+'→'+s.업체명+' '+TRIMDEC(s.지분율)+'%');
+      else if(Math.abs((Number(s.지분율)||0)-(Number(u.지분율)||0))>1e-9)parts.push(s.업체명+' '+TRIMDEC(u.지분율)+'→'+TRIMDEC(s.지분율)+'%');
+    });
+    lines.push(label+': '+parts.join(', ')+'  ['+(o.user.적격?'':'현재 부적격 → ')+_jasaOptMetricTxt(o.best)+']');
+  });
+  return lines;
+}
+function jasaOptTabHTML(){
+  var o=jasaOptSettings();
+  var lis=o.order.map(function(k,i){
+    return '<div style="display:flex;align-items:center;gap:6px;padding:3px 0;font-size:12px;color:#374151" data-jopt-row="'+k+'">'+
+      '<b style="width:36px">'+(i+1)+'순위</b><span style="flex:0 0 190px">'+JASA_OPT_CRITERIA[k]+'</span>'+
+      '<button type="button" class="btn btn-sm btn-ghost" data-jopt-up="'+k+'"'+(i===0?' disabled':'')+' style="padding:0 6px">▲</button>'+
+      '<button type="button" class="btn btn-sm btn-ghost" data-jopt-down="'+k+'"'+(i===o.order.length-1?' disabled':'')+' style="padding:0 6px">▼</button></div>';
+  }).join('');
+  var inp='padding:3px 6px;border:1px solid var(--border);border-radius:4px;font-size:12px;text-align:right;font-family:inherit';
+  return '<div style="margin-top:16px;padding-top:14px;border-top:1px dashed #e5e7eb" id="jopt-box">'+
+    '<div style="font-weight:700;font-size:13px;color:#1e293b;margin-bottom:10px">🏆 자사 최적 조합 제안</div>'+
+    '<div id="jopt-order">'+lis+'</div>'+
+    '<div style="font-size:12px;color:#374151;font-weight:600;margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+
+      '<label style="display:inline-flex;align-items:center;gap:6px">지분율 허용폭<input type="number" id="in-jopt-tol" min="0" max="50" step="1" value="'+esc(String(o.tol))+'" style="width:56px;'+inp+'">%p 미만은 같은 것으로 봄</label>'+
+      '<label style="display:inline-flex;align-items:center;gap:6px">탐색 단위<select id="sel-jopt-step" style="'+inp+'">'+[1,2,5,10].map(function(v){return '<option value="'+v+'"'+(Number(o.step)===v?' selected':'')+'>'+v+'%</option>';}).join('')+'</select></label>'+
+      '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-weight:400"><input type="checkbox" id="chk-jopt-default"'+(o.defaultOn?' checked':'')+'>조합 섹션 \'자사최적제안\' 기본 체크</label>'+
+    '</div>'+
+    '<div style="font-size:11px;color:#6b7280;margin-top:8px;line-height:1.6">'+
+      '※ 조합 섹션의 <b>자사최적제안</b>을 체크하고 <b>조합결과TXT</b>를 누르면 내 구성과 제안 구성을 좌우로 비교합니다. 자사 업체가 들어 있는 조합만 대상입니다.<br>'+
+      '비자사 업체는 그대로 두고, 자사 슬롯의 업체를 자사 업체 중에서 바꿔 보며 지분율을 탐색 단위로 다시 나눠 적격 구성 중 우선순위대로 고릅니다(최소지분율·최대지분율·비자사 약정지분율 한도 적용).<br>'+
+      '<b>신인도 가점 의존</b> = 감점환산(0이면 가점 없이도 통과). <b>신용평가 대체 구성</b> = 경영상태 감점 대신 신용등급을 적용한 업체 수.<br>'+
+      '<b>허용폭</b>: 자사 지분율 차이가 허용폭 미만이면 미미한 것으로 보고 다른 조건을 따르고, 상위 조건을 지키느라 자사 지분율을 허용폭 이상 잃으면 자사 지분율이 큰 구성을 고릅니다. '+
+      '예) 1순위 신용평가 대체 후순위·2순위 자사 지분율, 허용폭 5 → 신용평가를 쓰면 자사 지분이 3%p 늘 뿐이면 신용평가를 안 쓰는 구성, 7%p 늘면 신용평가를 쓰는 구성.<br>'+
+      '탐색 단위가 작을수록 정밀하지만 업체가 많으면 느려져, 계산량이 크면 단위를 자동으로 키웁니다.'+
+    '</div></div>';
+}
+function bindJasaOptTab(mr){
+  var box=mr.querySelector('#jopt-box');if(!box)return;
+  var o=jasaOptSettings();
+  function rerender(){var nb=document.createElement('div');nb.innerHTML=jasaOptTabHTML();box.replaceWith(nb.firstChild);bindJasaOptTab(mr);}
+  box.querySelectorAll('[data-jopt-up],[data-jopt-down]').forEach(function(b){
+    b.addEventListener('click',function(){
+      var k=b.getAttribute('data-jopt-up')||b.getAttribute('data-jopt-down'),i=o.order.indexOf(k),j=b.hasAttribute('data-jopt-up')?i-1:i+1;
+      if(j<0||j>=o.order.length)return;
+      var t=o.order[i];o.order[i]=o.order[j];o.order[j]=t;save();rerender();
+    });
+  });
+  var tol=box.querySelector('#in-jopt-tol');if(tol)tol.addEventListener('change',function(){var v=Number(tol.value);if(tol.value===''||!isFinite(v)||v<0)v=JASA_OPT_DEFAULTS.tol;v=Math.min(50,v);tol.value=v;o.tol=v;save();});
+  var st=box.querySelector('#sel-jopt-step');if(st)st.addEventListener('change',function(){o.step=Number(st.value)||1;save();});
+  var df=box.querySelector('#chk-jopt-default');if(df)df.addEventListener('change',function(){o.defaultOn=!!df.checked;save();syncJasaOptCheckbox();});
+}
+function syncJasaOptCheckbox(){var el=document.getElementById('chk-자사최적제안');if(el)el.checked=jasaOptChecked();}
+// 조합결과TXT 좌우 비교 — 기존 팝업(내 구성)을 띄운 뒤 오른쪽에 제안 구성을 붙인다.
+function exportCombosText(){
+  if(window.__CT_RETURN_ONLY||!jasaOptChecked())return _exportCombosTextCore();
+  var res=jasaOptimizeAll();
+  var optCombos=state.combos.map(function(c,i){return (res[i]&&res[i].combo)?res[i].combo:c;});
+  var saved=state.combos,optTxt='';
+  window.__CT_RETURN_ONLY=true;
+  try{state.combos=JSON.parse(JSON.stringify(optCombos));optTxt=_exportCombosTextCore();}
+  finally{state.combos=saved;window.__CT_RETURN_ONLY=false;}
+  _exportCombosTextCore();
+  var modal=MODAL_ROOT.querySelector('.modal');if(!modal)return;
+  var leftBody=modal.children[1];if(!leftBody)return;
+  modal.style.width='min(1280px,96vw)';
+  var wrap=document.createElement('div');wrap.style.cssText='display:flex;gap:0;align-items:stretch';
+  leftBody.parentNode.insertBefore(wrap,leftBody);wrap.appendChild(leftBody);
+  leftBody.style.flex='1 1 0';leftBody.style.minWidth='0';
+  leftBody.insertAdjacentHTML('afterbegin','<div style="font-weight:700;font-size:13px;color:#334155;margin-bottom:6px">내 구성</div>');
+  var anyChanged=res.some(function(o){return o&&o.changed;});
+  var sum=jasaOptSummaryLines(res);
+  var cfg=jasaOptSettings();
+  var right=document.createElement('div');
+  right.style.cssText='flex:1 1 0;min-width:0;padding:12px 16px;border-left:2px solid #fde68a;background:#fffbeb';
+  right.innerHTML='<div style="font-weight:700;font-size:13px;color:#92400e;margin-bottom:6px">🏆 자사 최적 조합 제안 <span style="font-weight:400;font-size:11px;color:#a16207">('+cfg.order.map(function(k,i){return (i+1)+'.'+JASA_OPT_CRITERIA[k];}).join(' › ')+' · 허용폭 '+TRIMDEC(cfg.tol)+'%p)</span></div>'+
+    '<div id="m-ct-opt" style="width:100%;height:340px;overflow:auto;font-size:12px;padding:8px;border:1px solid #fde68a;border-radius:4px;font-family:monospace;line-height:1.6;box-sizing:border-box;white-space:pre;background:#fff">'+esc(optTxt)+'</div>'+
+    '<div style="font-size:11px;color:#78350f;margin-top:6px;line-height:1.6;white-space:pre-wrap">'+(sum.length?esc(sum.join('\n')):'자사 업체가 들어 있는 조합이 없습니다.')+'</div>'+
+    '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">'+
+      '<button class="btn btn-ghost" id="m-ct-opt-copy" style="padding:4px 12px;font-size:12px">📋 제안 복사</button>'+
+      (anyChanged?'<button class="btn" id="m-ct-opt-apply" style="background:#d97706;padding:4px 14px;font-size:13px;font-weight:700">제안 구성으로 바꾸기</button>':'')+
+    '</div>';
+  wrap.appendChild(right);
+  document.getElementById('m-ct-opt-copy').onclick=function(){copyToClipboard(optTxt,'제안 복사 완료');};
+  var ap=document.getElementById('m-ct-opt-apply');
+  if(ap)ap.onclick=function(){
+    if(!confirm('제안 구성으로 조합을 바꿉니다(바뀌는 조합만). 계속할까요?'))return;
+    res.forEach(function(o,i){if(o&&o.changed&&o.combo)state.combos[i]=JSON.parse(JSON.stringify(o.combo));});
+    save();refreshCombos();exportCombosText();toast('제안 구성 적용 완료','ok');
+  };
+}
 
 function exportResultXlsx(){ return withLegacyDBIfNeeded(function(){
   var calc=calcBid();var aoa=[];
@@ -11663,6 +11904,7 @@ function bind(){
     if(_cj)_cj.addEventListener('change',function(){state.bid.표시실적합=this.checked;save();});
     if(_cs)_cs.addEventListener('change',function(){state.bid.표시시평합=this.checked;save();});
     var _cm=$('#chk-표시최대지분');if(_cm)_cm.addEventListener('change',function(){state.bid.표시최대지분=this.checked;save();});
+    var _cjo=$('#chk-자사최적제안');if(_cjo)_cjo.addEventListener('change',function(){state.bid.자사최적제안=this.checked;save();}); // 2026-12-10
     if(_cu)_cu.addEventListener('change',function(){state.bid.표시안내URL=this.checked;if(this.checked)syncGuideUrlToAllCombos();else clearGuideUrlFromAllCombos();save();});
     // 2026-11-05: 투찰확인 체크 — 다시 체크하면 이전 확인완료 기록은 초기화(알림 재대상)
     var _tc=$('#chk-투찰확인');
@@ -11671,7 +11913,7 @@ function bind(){
 
   // 저장된 값을 inputs에 복원
   var b=state.bid;
-  (function(){var _cj=$('#chk-표시실적합'),_cs=$('#chk-표시시평합'),_cu=$('#chk-표시안내URL');if(_cj)_cj.checked=!!b.표시실적합;if(_cs)_cs.checked=!!b.표시시평합;if(_cu)_cu.checked=!!b.표시안내URL;var _cm=$('#chk-표시최대지분');if(_cm)_cm.checked=!!b.표시최대지분;})();
+  (function(){var _cj=$('#chk-표시실적합'),_cs=$('#chk-표시시평합'),_cu=$('#chk-표시안내URL');if(_cj)_cj.checked=!!b.표시실적합;if(_cs)_cs.checked=!!b.표시시평합;if(_cu)_cu.checked=!!b.표시안내URL;var _cm=$('#chk-표시최대지분');if(_cm)_cm.checked=!!b.표시최대지분;syncJasaOptCheckbox();})();
   (function(){b.공종=normGongjong(b.공종)||'전기';var _ge=$('#in-공종');if(_ge)_ge.value=b.공종;syncAvgRatios(b.공종);var _lge=$('#o-공종-label');if(_lge)_lge.textContent=b.공종;})();
   refreshDbFixedSelect();
   if(b.시평제한!=null)$('#in-시평제한').value=FMT_NUM(b.시평제한);
@@ -12577,6 +12819,7 @@ function bind(){
                 '<b>N</b> 자리에 순신인도 값이 부호까지 포함되어(예: -0.39) 들어갑니다. 괄호 [ ]도 입력한 그대로 표시됩니다. 기본값은 [보완불가]이고, 비워두면 멘트를 붙이지 않습니다.'+
               '</div>'+
             '</div>'+
+            jasaOptTabHTML()+
           '</div>'+
         '</div>'+
         '<div class="settings-tabpage" data-stabpage="agent" style="display:none">'+agentTabHTML()+'</div>'+
@@ -13107,6 +13350,7 @@ function bind(){
         });
       })();
       bindAgentTab(mr); // 2026-12-10 설정 > 에이전트
+      bindJasaOptTab(mr); // 2026-12-10 설정 > 조합 > 자사 최적 조합 제안
       // 설정 탭 전환
       function switchStab(tab){
         mr.querySelectorAll('.settings-tabbtn').forEach(function(b){b.classList.toggle('active',b.dataset.stab===tab);});
@@ -14127,7 +14371,7 @@ function restoreBidInputsFromState(){
   var _n=$('#in-구성업체수');if(_n)_n.value=Math.max(1,Math.min(MAX_SLOTS,Number(b.구성업체수)||2));
   var _cj=$('#chk-표시실적합');if(_cj)_cj.checked=!!b.표시실적합;
   var _cs=$('#chk-표시시평합');if(_cs)_cs.checked=!!b.표시시평합;
-  var _cmR=$('#chk-표시최대지분');if(_cmR)_cmR.checked=!!b.표시최대지분;
+  var _cmR=$('#chk-표시최대지분');if(_cmR)_cmR.checked=!!b.표시최대지분;syncJasaOptCheckbox();
   var _cu=$('#chk-표시안내URL');if(_cu)_cu.checked=!!b.표시안내URL;
   var _tcR=$('#chk-투찰확인');if(_tcR)_tcR.checked=isBidCheckOn(b);
   refreshCompanyAvgDisplay();

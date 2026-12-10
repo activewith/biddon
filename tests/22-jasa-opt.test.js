@@ -1,0 +1,56 @@
+// 2026-12-10: 자사 최적 조합 제안 — 우선순위·허용폭, 자사 교체, 지분 재배분
+const test = require('node:test');
+const assert = require('node:assert/strict');
+const { loadApp } = require('./helpers/load-app');
+const { window: w } = loadApp();
+const ev = (s) => w.eval(s);
+const base = {is자사:false,지역:'대전',공사업종:'전기',공사업등록일:'2010-01-01',부채비율:40,유동비율:200,시평액:5000000000,실적5:3000000000,일자리가점:0};
+const co = (o) => Object.assign({}, base, o);
+
+test('jasaOptPick: 허용폭 미만이면 상위 순위(신용 후순위) 우선, 이상이면 자사지분 우선', () => {
+  const cands = (a, b) => JSON.stringify([{share:a,sinindo:0,credit:1,diff:0,id:'credit'},{share:b,sinindo:0,credit:0,diff:0,id:'nocredit'}]);
+  const pick = (c, tol) => ev(`jasaOptPick(${c},['credit','share','sinindo'],${tol}).id`);
+  assert.equal(pick(cands(53, 50), 5), 'nocredit');  // 3%p 차이 → 미미
+  assert.equal(pick(cands(57, 50), 5), 'credit');    // 7%p 차이 → 자사지분
+  assert.equal(pick(cands(57, 50), 0), 'nocredit');  // 허용폭 0 → 순수 우선순위
+});
+test('jasaOptPick: 자사지분 1순위면 허용폭 안에서 하위 조건으로 결정', () => {
+  const c = JSON.stringify([{share:50,sinindo:0,credit:1,diff:0,id:'a'},{share:46,sinindo:0,credit:0,diff:0,id:'b'},{share:40,sinindo:0,credit:0,diff:0,id:'c'}]);
+  assert.equal(ev(`jasaOptPick(${c},['share','credit','sinindo'],5).id`), 'b');
+  assert.equal(ev(`jasaOptPick(${c},['share','credit','sinindo'],0).id`), 'a');
+});
+test('조달청 2개사: 자사지분 최대로 재배분 + 더 큰 자사로 교체', () => {
+  ev(`state.bid=Object.assign(defaultBidObj(),{적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,구성업체수:2});`);
+  ev(`state.db=${JSON.stringify([co({업체명:'자사작',is자사:true,시평액:800000000}), co({업체명:'자사큰',is자사:true,시평액:5000000000}), co({업체명:'파트너'})])};`);
+  ev(`state.settings.jasaOpt={order:['share','sinindo','credit'],tol:5,step:1,defaultOn:false};`);
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사작',지분율:30}),Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:70})]}];`);
+  const r = ev(`(function(){var o=jasaOptimizeAll()[0];return JSON.stringify({changed:o.changed,names:o.combo.slots.map(function(s){return s.업체명+':'+s.지분율;})});})()`);
+  const o = JSON.parse(r);
+  assert.equal(o.changed, true);
+  assert.deepEqual(o.names, ['자사큰:90', '파트너:10']); // 최소지분율 10% 남기고 자사 최대
+});
+test('자사 없는 조합은 건너뜀', () => {
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:100})]}];`);
+  assert.equal(ev(`jasaOptimizeAll()[0].skip`), '자사 없음');
+});
+test('조합결과TXT: 체크 시 좌우 비교 창, 해제 시 기존 창', () => {
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사작',지분율:30}),Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:70})]}];`);
+  ev(`state.bid.자사최적제안=true;exportCombosText();`);
+  const opt = w.document.getElementById('m-ct-opt');
+  assert.ok(opt); assert.match(opt.textContent, /자사큰/);
+  assert.ok(w.document.getElementById('m-ct-opt-apply'));
+  ev(`MODAL_ROOT.innerHTML='';state.bid.자사최적제안=false;exportCombosText();`);
+  assert.equal(w.document.getElementById('m-ct-opt'), null);
+  assert.ok(w.document.getElementById('m-ct-txt'));
+  ev(`MODAL_ROOT.innerHTML='';`);
+});
+test('기본 체크 설정: 공고에 값이 없으면 설정 기본값을 따름', () => {
+  ev(`delete state.bid.자사최적제안;state.settings.jasaOpt.defaultOn=true;`);
+  assert.equal(ev(`jasaOptChecked()`), true);
+  ev(`state.settings.jasaOpt.defaultOn=false;`);
+  assert.equal(ev(`jasaOptChecked()`), false);
+});
+test('설정 HTML: 우선순위 3개 + 허용폭 + 기본 체크', () => {
+  const h = ev(`jasaOptTabHTML()`);
+  for (const t of ['자사 지분율 최대','신인도 가점 의존 최소','신용평가 대체 구성 후순위','지분율 허용폭','자사최적제안']) assert.ok(h.includes(t), t);
+});
