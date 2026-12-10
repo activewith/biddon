@@ -6189,6 +6189,7 @@ function bidCheckAlarmDays(b){
 }
 function buildBidMsgHeader(b){
   var lines=[];
+  if(b.재공고)lines.push('(재공고)'); // 2026-12-10: 취소 후 재공고 반영 공고는 첫 줄에 (재공고)
   if(b.공고명)lines.push(b.공고명);
   var regStr=getRegionStr();
   var line2=b.공고번호?(b.공고번호+(regStr?' ('+regStr+')':'')):'';
@@ -9800,10 +9801,12 @@ function showPdfResultModal(found,preview){
     if(rebidItem&&rebidItem.combos&&rebidItem.combos.length){
       var _nc=JSON.parse(JSON.stringify(rebidItem.combos));
       var _ns=Math.max(1,Math.min(MAX_SLOTS,Number(state.bid.구성업체수)||2));
-      _nc.forEach(function(c){if(!c.slots)c.slots=[];while(c.slots.length<_ns)c.slots.push(emptySlot());});
+      // 2026-12-10: 재공고 반영 시 전송 상태는 가져오지 않음(전송 체크 해제·전송시각 삭제)
+      _nc.forEach(function(c){if(!c.slots)c.slots=[];while(c.slots.length<_ns)c.slots.push(emptySlot());c.전송=false;delete c.전송시각;});
       while(_nc.length<DEFAULT_COMBOS)_nc.push(emptyCombo());
       state.combos=_nc;
       rebidItem.재공고반영At=new Date().toISOString();
+      state.bid.재공고=true; // 2026-12-10: 조합결과TXT·확정메세지 첫 줄에 (재공고) 표시
       _rebidDone=true;
     }
     save();refreshBidStats();refreshCombos();updateBidNameLabel();renderBidScreenTabs();root.innerHTML='';
