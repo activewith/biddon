@@ -3954,6 +3954,7 @@ function _bindMndSolo(root){
 // 한전·국방부는 전용 단독 판정표(renderKepcoSolo/renderMndSolo)가 있으므로 제외하고, 나머지 모든 적격기준
 // (조달청·지자체·LH·철도공단·도로공사·수자원공사·인천공항·사용자 추가 발주처)에서 자사(업체DB 자사 지정) 업체가
 // 공동도급 없이 단독(지분율 100%)으로 들어갔을 때 적격 통과 여부를 표시한다.
+// 2026-12-10 변경: 공고 지역 요건을 충족하는 자사만 표에 넣는다(지역 선택이 없거나 '전국'이면 전 자사). 충족하는 자사가 없으면 표를 표시하지 않는다.
 // 판정은 새 산식을 만들지 않고, 조합 카드와 똑같은 calcSlot()에 '자사 1개사 100%' 가상 조합을 넣어 계산한다
 // — 조합 판정과 단독 판정의 기준이 어긋나지 않게 하기 위함.
 //  · 철도공단 100점제: 기술점수는 철도기술점수 DB에서 업체명이 같은 항목의 합산점수를 Func로 넣는다(railSoloScore와 동일).
@@ -3981,7 +3982,7 @@ function genericSoloScore(c,calc){
   var row=r.ROW[0]||{};
   var gj=isComplexGongjong(calc.공종)?'전기':(calc.공종||'전기');
   var regs=getRegionList();
-  var regionOK=!regs.length||regionMatchCo(regs,c);
+  var regionOK=!regs.length||isRegionNationwide(regs)||regionMatchCo(regs,c);
   var gjOK=kepcoGongjongOK(c,gj);
   var E6=kepcoAwareE6(calc);
   var needPerf=(E6>0&&!(r.합산실적>E6))?E6:null; // 실적은 제한값 '초과'여야 통과(조달청 judge와 같은 부등호)
@@ -3996,7 +3997,10 @@ function renderGenericSolo(calc){
   if(!genericSoloApplies(calc)){root.style.display='none';root.innerHTML='';return;}
   root.style.display='';
   var b=state.bid,open=genSoloIsOpen();
-  var list=state.db.filter(function(c){return c.is자사;});
+  // 2026-12-10: 지역 요건을 충족하는 자사만 판정(지역 제한 없음·'전국' 공고는 전 자사). 충족하는 자사가 없으면 표 자체를 숨긴다.
+  var _regs=getRegionList(),_noReg=!_regs.length||isRegionNationwide(_regs);
+  var list=state.db.filter(function(c){return c.is자사&&(_noReg||regionMatchCo(_regs,c));});
+  if(!list.length){root.style.display='none';root.innerHTML='';return;}
   var okN=0,rowsData=list.map(function(c){var s=genericSoloScore(c,calc);if(s.ok)okN++;return{c:c,s:s};});
   var head='<div data-gensolo-toggle style="display:flex;flex-wrap:wrap;align-items:center;gap:10px;cursor:pointer;user-select:none'+(open?';margin-bottom:6px':'')+'" title="눌러서 펼치기/접기">'+
     '<b style="color:#9a3412">'+(open?'▾':'▸')+' 🏢 자사 단독 판정 ('+esc(b.적격기준||'')+')</b>'+
@@ -4004,7 +4008,6 @@ function renderGenericSolo(calc){
     '</div>';
   if(!open){root.innerHTML=head;_bindGenericSolo(root);return;}
   if(!(calc.E5>0)){root.innerHTML=head+'<div class="small" style="color:#6b7280">추정가격을 입력하면 판정합니다.</div>';_bindGenericSolo(root);return;}
-  if(!list.length){root.innerHTML=head+'<div class="small" style="color:#6b7280">업체DB에 자사로 지정된 업체가 없습니다.</div>';_bindGenericSolo(root);return;}
   var E6=kepcoAwareE6(calc);
   var info='<div class="small" style="color:#4b5563;margin-bottom:6px">조합 카드와 같은 판정식에 자사 1개사를 지분율 100%로 넣어 계산 · 실적제한 '+(E6>0?FMT_NUM(Math.round(E6)):'-')+' · 시평제한 '+(calc.E3>0?FMT_NUM(Math.round(calc.E3)):'-')+' · 투찰금액(최대지분율 기준) '+(calc.E7>0?FMT_NUM(Math.round(calc.E7)):'-')+
     (calc.isRail&&railScoreTier(calc.E5)&&!railIsFire(calc.공종)?' · 기술점수는 철도기술점수 DB(업체명 일치) 합산값 사용':'')+'</div>';

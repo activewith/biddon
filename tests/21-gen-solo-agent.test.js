@@ -57,6 +57,20 @@ test('LH·지자체에서도 판정이 오류 없이 동작', () => {
     assert.equal(typeof r.적격, 'boolean', 기준);
   }
 });
+test('렌더: 지역 요건 충족 자사만 표시, 없으면 표 숨김, 전국은 표시', () => {
+  setDb([co({업체명:'대전사'}), co({업체명:'충북사',지역:'충북'})]);
+  setBid({적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,지역선택:['충북']});
+  ev(`renderGenericSolo(calcBid());`);
+  let el = w.document.getElementById('gen-solo');
+  assert.notEqual(el.style.display, 'none'); assert.match(el.textContent, /충북사/); assert.doesNotMatch(el.textContent, /대전사/);
+  setBid({적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,지역선택:['서울']});
+  ev(`renderGenericSolo(calcBid());`);
+  assert.equal(w.document.getElementById('gen-solo').style.display, 'none');
+  setBid({적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,지역선택:['전국']});
+  ev(`renderGenericSolo(calcBid());`);
+  el = w.document.getElementById('gen-solo');
+  assert.match(el.textContent, /충북사/); assert.match(el.textContent, /대전사/);
+});
 test('렌더: 한전·국방부는 숨김, 나머지는 표시', () => {
   setDb([co({})]);
   for (const [기준, show] of [['조달청',true],['LH',true],['한전',false],['국방부',false]]) {
