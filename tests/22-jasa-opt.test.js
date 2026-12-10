@@ -54,3 +54,18 @@ test('설정 HTML: 우선순위 3개 + 허용폭 + 기본 체크', () => {
   const h = ev(`jasaOptTabHTML()`);
   for (const t of ['자사 지분율 최대','신인도 가점 의존 최소','신용평가 대체 구성 후순위','지분율 허용폭','자사최적제안']) assert.ok(h.includes(t), t);
 });
+test('약정지분율 준수가 자사 지분율보다 먼저: 파트너 약정 30%면 30% 유지', () => {
+  ev(`state.bid=Object.assign(defaultBidObj(),{적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,구성업체수:2});`);
+  ev(`state.db=${JSON.stringify([co({업체명:'자사큰',is자사:true,시평액:5000000000}), co({업체명:'파트너',개별최대지분율:27})])};`);
+  ev(`state.settings.jasaOpt={order:['share','sinindo','credit'],tol:5,step:5,defaultOn:false};`);
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사큰',지분율:50}),Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:50,개별최대지분율:27})]}];`);
+  const names = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll()[0].combo.slots.map(function(s){return s.업체명+':'+s.지분율;}))`));
+  assert.deepEqual(names, ['자사큰:73', '파트너:27']); // 탐색 단위 5%여도 약정값 27은 후보에 포함
+});
+test('약정을 지키면 부적격일 때만 약정을 최소로 줄임', () => {
+  // 파트너 실적만 있고 자사 실적 0 → 파트너 지분이 일정 이상이어야 실적 통과. 약정 27%로는 부족하면 줄이는 대신... 약정 초과는 안 하므로 적격 구성 없음
+  ev(`state.db=${JSON.stringify([co({업체명:'자사큰',is자사:true,시평액:5000000000,실적5:0}), co({업체명:'파트너',개별최대지분율:27,실적5:3000000000})])};`);
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사큰',지분율:50}),Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:50,개별최대지분율:27})]}];`);
+  const o = ev(`(function(){var o=jasaOptimizeAll()[0];return o.none?'none':JSON.stringify(o.combo.slots.map(function(s){return s.지분율;}));})()`);
+  assert.equal(o, 'none');
+});
