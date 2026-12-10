@@ -6773,6 +6773,10 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   var _sjShort=[],_sjReqD=state.bid.송전자격,_sjEachD=!!state.bid.전원자격;
   function _sjLack(c){return !!(_sjReqD&&_sjEachD&&(grp==='지역'||grp==='실적'||grp==='필요')&&!songjeonOK(c.송전자격,_sjReqD));}
   if(_sjReqD&&_sjEachD){var _sjKeep=[];list.forEach(function(c){if(_sjLack(c))_sjShort.push(c);else _sjKeep.push(c);});list=_sjKeep;}
+  // 2026-12-10: 업체등록 '조건부' 참여 — 이 공고 추정가격이 불가 조건에 해당하면 구분선 아래 불가 업체로(예: [20억 미만 불가])
+  var _condJong=calc?effPerfGongjong(grp,calc):'전기';
+  function _condLack(c){return condPartBlocked(c,_condJong,calc);}
+  var _condShort=[];{var _cKeep=[];list.forEach(function(c){if(_condLack(c))_condShort.push(c);else _cKeep.push(c);});list=_cKeep;}
   // 2026-09-30: 지역업체로 단독입찰이 가능한(감점없음+실적·시평 충족) 업체는 '지역' 유형에서만 노출 — '필요'/'실적' 유형 목록에서는 제외
   // 자사 고정칸(⭐자사)에도 동일하게 적용(사용자 확정 2026-09-30)
   var _지역들S=getRegionList();
@@ -6869,7 +6873,8 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   //   업체만 표시 — list가 이미 그 필터를 통과한 목록이므로 여기서는 is자사로만 한 번 더 거른다.
   var pinnedNames=new Set();
   if(grp==='실적'||grp==='필요'){
-    var pinnedList=((grp==='실적')?state.db.filter(function(c){return c.is자사&&!_isRegionSolo(c)&&!_sjLack(c);}):list.filter(function(c){return c.is자사;}));
+    var pinnedList=((grp==='실적')?state.db.filter(function(c){return c.is자사&&!_isRegionSolo(c)&&!_sjLack(c)&&!_condLack(c);}):list.filter(function(c){return c.is자사;}));
+    if(grp==='실적')state.db.forEach(function(c){if(c.is자사&&!_isRegionSolo(c)&&_condLack(c)&&_condShort.indexOf(c)<0)_condShort.push(c);});
     if(pinnedList.length>0){
       html+='<optgroup label="⭐ 자사">';
       pinnedList.forEach(function(c){html+=makeOpt(c);pinnedNames.add(c.업체명);});
@@ -6963,6 +6968,7 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   var _belowItems=[];
   _shortList.forEach(function(c){_belowItems.push({c:c,reason:'지분미달'});renderedNames.add(c.업체명);});
   _sjShort.forEach(function(c){if(renderedNames.has(c.업체명))return;_belowItems.push({c:c,reason:'송전미달'});renderedNames.add(c.업체명);});
+  _condShort.forEach(function(c){if(renderedNames.has(c.업체명))return;_belowItems.push({c:c,reason:_condLack(c)});renderedNames.add(c.업체명);});
   if(grp==='지역'){
     var _지역들Full=getRegionList();
     var _fullRegionList=state.db.filter(function(c){return regionMatchCo(_지역들Full,c);});
@@ -6970,7 +6976,7 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
     if(_remaining.length>0){
       var _shown2=[];
       _remaining.forEach(function(c){
-        var _reason=regionExclusionReason(c)||'미검출';
+        var _reason=_condLack(c)||regionExclusionReason(c)||'미검출';
         if(_reason==='공종불일치')return; // 다른 공종(예: 소방만 참여)으로 명시 등록된 업체는 수동 선택 후보에서도 완전히 제외
         _shown2.push({c:c,reason:_reason});
       });
@@ -7758,6 +7764,73 @@ function setGroupPickerValues(prefix,groups){
   var lbl2=document.getElementById(prefix+'-grp-label');
   if(lbl2){lbl2.textContent=pick!=null?pick:'그룹 선택...';lbl2.style.color=pick!=null?'#1d4ed8':'#9ca3af';}
 }
+// ████ 업체등록 공종별 참가여부: 참여 / 조건부 (2026-12-10) ████
+// 기존 '참여' 체크박스를 드롭다운(참가여부 | 참여 | 조건부)으로 바꾼다. 체크박스(#m-chk-공종)는 숨겨서 그대로 두고
+// 드롭다운과 동기화 — 공사업종 저장·경영비율 표시 등 기존 로직은 체크박스를 계속 본다.
+// 조건부 = 추정가격 [N]억 [미만/이상]이면 참여 불가. c.조건부참여 = {전기:{억:20,구분:'미만'}, ...}
+function condPartText(cond){if(!cond||!(Number(cond.억)>0))return '';return TRIMDEC(Number(cond.억))+'억 '+(cond.구분==='이상'?'이상':'미만')+' 불가';}
+function condPartBlocked(c,jong,calc){
+  var m=c&&c.조건부참여;if(!m||!m[jong])return null;
+  var cd=m[jong],eok=Number(cd.억);if(!(eok>0))return null;
+  var est=Number(calc&&calc.E5)||Number(state.bid&&state.bid.추정가격)||0;if(!(est>0))return null;
+  var lim=eok*100000000;
+  var bad=cd.구분==='이상'?est>=lim:est<lim;
+  return bad?condPartText(cd):null;
+}
+function _partSelHTML(k,checked,c){
+  var cond=c&&c.조건부참여&&c.조건부참여[k];
+  var v=!checked?'':(cond&&Number(cond.억)>0?'조건부':'참여');
+  return '<input type="checkbox" id="m-chk-'+k+'" '+(checked?'checked':'')+' style="display:none">'+
+    '<select id="m-part-'+k+'" data-part="'+k+'" style="font-size:10px;padding:0 2px;margin-top:2px;font-weight:normal">'+
+      '<option value=""'+(v===''?' selected':'')+'>참가여부</option><option value="참여"'+(v==='참여'?' selected':'')+'>참여</option><option value="조건부"'+(v==='조건부'?' selected':'')+'>조건부</option></select>'+
+    '<div id="m-cond-'+k+'" data-cond-eok="'+(cond&&cond.억!=null?esc(String(cond.억)):'')+'" data-cond-dir="'+(cond&&cond.구분==='이상'?'이상':'미만')+'" style="font-size:10px;font-weight:normal;color:#b91c1c;cursor:pointer;min-height:12px" title="눌러서 조건 수정">'+(v==='조건부'?esc(condPartText(cond)):'')+'</div>';
+}
+function _openCondPartPopup(k,cur,onOk,onCancel){
+  var ov=document.createElement('div');
+  ov.style.cssText='position:fixed;inset:0;background:rgba(0,0,0,.25);z-index:100000;display:flex;align-items:center;justify-content:center';
+  ov.innerHTML='<div style="background:#fff;border-radius:8px;padding:14px 16px;box-shadow:0 8px 24px rgba(0,0,0,.2);min-width:280px">'+
+    '<div style="font-weight:700;font-size:13px;margin-bottom:10px">'+esc(k)+' 조건부 참여 — 참여 불가 조건</div>'+
+    '<div style="display:flex;align-items:center;gap:6px;font-size:13px">추정금액 <input type="number" id="cp-eok" min="0" step="0.1" value="'+esc(cur&&cur.억!=null?String(cur.억):'')+'" style="width:70px;text-align:right;padding:3px 6px">억 '+
+      '<select id="cp-dir" style="padding:3px 4px"><option value="미만"'+(!cur||cur.구분!=='이상'?' selected':'')+'>미만</option><option value="이상"'+(cur&&cur.구분==='이상'?' selected':'')+'>이상</option></select> 불가</div>'+
+    '<div style="font-size:11px;color:#6b7280;margin-top:6px">예) 20억 미만 → 추정가격 20억 미만 공고에서는 조합 업체선택의 ==== 아래 불가 업체로 표시</div>'+
+    '<div style="display:flex;justify-content:flex-end;gap:6px;margin-top:12px"><button type="button" class="btn btn-ghost btn-sm" id="cp-cancel">취소</button><button type="button" class="btn btn-sm" id="cp-ok">확인</button></div></div>';
+  document.body.appendChild(ov);
+  var inp=ov.querySelector('#cp-eok');setTimeout(function(){try{inp.focus();}catch(e){}},0);
+  function close(){ov.remove();}
+  ov.querySelector('#cp-cancel').onclick=function(){close();if(onCancel)onCancel();};
+  ov.querySelector('#cp-ok').onclick=function(){
+    var e=Number(inp.value);if(!(e>0)){toast('추정금액(억)을 입력하세요','bad');return;}
+    close();onOk({억:e,구분:ov.querySelector('#cp-dir').value==='이상'?'이상':'미만'});
+  };
+  inp.addEventListener('keydown',function(ev){if(ev.key==='Enter')ov.querySelector('#cp-ok').click();});
+}
+function _bindPartSelects(){
+  ['전기','통신','소방'].forEach(function(k){
+    var sel=document.getElementById('m-part-'+k),chk=document.getElementById('m-chk-'+k),box=document.getElementById('m-cond-'+k);
+    if(!sel||!chk||!box)return;
+    var prev=sel.value;
+    function setChk(on){if(chk.checked!==on){chk.checked=on;chk.dispatchEvent(new Event('change'));}}
+    function setCond(cd){box.setAttribute('data-cond-eok',cd?String(cd.억):'');box.setAttribute('data-cond-dir',cd&&cd.구분==='이상'?'이상':'미만');box.textContent=cd?condPartText(cd):'';}
+    function curCond(){var e=Number(box.getAttribute('data-cond-eok'));return e>0?{억:e,구분:box.getAttribute('data-cond-dir')==='이상'?'이상':'미만'}:null;}
+    function askCond(){_openCondPartPopup(k,curCond(),function(cd){setCond(cd);sel.value='조건부';prev='조건부';setChk(true);},function(){sel.value=prev;});}
+    sel.addEventListener('change',function(){
+      if(sel.value==='조건부'){askCond();return;}
+      setChk(sel.value==='참여');box.textContent='';prev=sel.value;
+    });
+    box.addEventListener('click',function(){if(sel.value==='조건부')askCond();});
+    // 업체명 자동완성 등으로 체크박스가 바뀌면 드롭다운도 맞춤
+    chk.addEventListener('change',function(){if(!chk.checked){sel.value='';box.textContent='';prev='';}else if(sel.value===''){sel.value='참여';prev='참여';}});
+  });
+}
+function _readPartConds(){
+  var out={};
+  ['전기','통신','소방'].forEach(function(k){
+    var sel=document.getElementById('m-part-'+k),box=document.getElementById('m-cond-'+k);
+    if(!sel||sel.value!=='조건부'||!box)return;
+    var e=Number(box.getAttribute('data-cond-eok'));if(e>0)out[k]={억:e,구분:box.getAttribute('data-cond-dir')==='이상'?'이상':'미만'};
+  });
+  return Object.keys(out).length?out:null;
+}
 function openCompanyModal(idx){
   if(!canManageCompanyDB()){toast('업체 등록/수정 권한이 없습니다','bad');return;}
   var isNew=(idx==null);
@@ -7799,7 +7872,7 @@ function openCompanyModal(idx){
  '<input id="m-감점" type="hidden" value="'+(c.감점||0)+'"><div style="grid-column:1/-1">'+
       '<div style="overflow-x:auto;margin:4px 0">'+
       '<table style="border-collapse:collapse;width:100%;font-size:12px">'+
-      '<tr><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe"></th><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe">전기<br><label style="font-size:10px;font-weight:normal;cursor:pointer"><input type="checkbox" id="m-chk-전기" '+(_chkE?'checked':'')+' style="cursor:pointer"> 참여</label></th><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe">통신<br><label style="font-size:10px;font-weight:normal;cursor:pointer"><input type="checkbox" id="m-chk-통신" '+(_chkT?'checked':'')+' style="cursor:pointer"> 참여</label></th><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe">소방<br><label style="font-size:10px;font-weight:normal;cursor:pointer"><input type="checkbox" id="m-chk-소방" '+(_chkS?'checked':'')+' style="cursor:pointer"> 참여</label></th></tr>'+
+      '<tr><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe"></th><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe">전기<br>'+_partSelHTML('전기',_chkE,c)+'</th><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe">통신<br>'+_partSelHTML('통신',_chkT,c)+'</th><th style="background:#f5f3ff;padding:4px 8px;font-size:12px;font-weight:700;text-align:center;color:#5b21b6;border:1px solid #ddd6fe">소방<br>'+_partSelHTML('소방',_chkS,c)+'</th></tr>'+
       '<tr><td style="padding:3px 8px;font-size:11px;color:#0369a1;font-weight:700;border:1px solid #ddd6fe;background:#e0f2fe;white-space:nowrap">우선협정</td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><div style="display:flex;align-items:center;gap:2px;justify-content:center"><input id="m-전기-우선협정" autocomplete="off" type="text" style="width:74px;font-size:11px;padding:2px 4px" value="'+esc(c.전기_우선협정||'')+'" placeholder="업체 검색"><button type="button" onclick="openPrioritySearch(this.dataset.jong)" data-jong="전기" title="업체 검색" style="font-size:11px;padding:1px 5px;background:#0369a1;color:#fff;border:none;border-radius:3px;cursor:pointer;line-height:1.4">🔍</button></div></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><div style="display:flex;align-items:center;gap:2px;justify-content:center"><input id="m-통신-우선협정" autocomplete="off" type="text" style="width:74px;font-size:11px;padding:2px 4px" value="'+esc(c.통신_우선협정||'')+'" placeholder="업체 검색"><button type="button" onclick="openPrioritySearch(this.dataset.jong)" data-jong="통신" title="업체 검색" style="font-size:11px;padding:1px 5px;background:#0369a1;color:#fff;border:none;border-radius:3px;cursor:pointer;line-height:1.4">🔍</button></div></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><div style="display:flex;align-items:center;gap:2px;justify-content:center"><input id="m-소방-우선협정" autocomplete="off" type="text" style="width:74px;font-size:11px;padding:2px 4px" value="'+esc(c.소방_우선협정||'')+'" placeholder="업체 검색"><button type="button" onclick="openPrioritySearch(this.dataset.jong)" data-jong="소방" title="업체 검색" style="font-size:11px;padding:1px 5px;background:#0369a1;color:#fff;border:none;border-radius:3px;cursor:pointer;line-height:1.4">🔍</button></div></td></tr>'+'<tr><td style="padding:3px 8px;font-size:11px;color:#374151;border:1px solid #ddd6fe;background:#f9fafb;white-space:nowrap">시평액(억)</td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-전기-시평액" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.시평액)>0?FMT_NUM(c.시평액):'')+'"></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-통신-시평액" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.통신_시평액)>0?FMT_NUM(c.통신_시평액):'')+'"></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-소방-시평액" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.소방_시평액)>0?FMT_NUM(c.소방_시평액):'')+'"></td></tr>'+
       '<tr><td style="padding:3px 8px;font-size:11px;color:#374151;border:1px solid #ddd6fe;background:#f9fafb;white-space:nowrap">3년실적(억)</td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-전기-실적3" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.실적3)>0?FMT_NUM(c.실적3):'')+'"></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-통신-실적3" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.통신_실적3)>0?FMT_NUM(c.통신_실적3):'')+'"></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-소방-실적3" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.소방_실적3)>0?FMT_NUM(c.소방_실적3):'')+'"></td></tr>'+
       '<tr><td style="padding:3px 8px;font-size:11px;color:#374151;border:1px solid #ddd6fe;background:#f9fafb;white-space:nowrap">5년실적(억)</td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-전기-실적5" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.실적5)>0?FMT_NUM(c.실적5):'')+'"></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-통신-실적5" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.통신_실적5)>0?FMT_NUM(c.통신_실적5):'')+'"></td><td style="padding:2px 4px;border:1px solid #ddd6fe;text-align:center"><input id="m-소방-실적5" autocomplete="off" type="text" inputmode="numeric" style="width:90px;font-size:11px;padding:2px 4px" value="'+((c.소방_실적5)>0?FMT_NUM(c.소방_실적5):'')+'"></td></tr>'+
@@ -7984,6 +8057,7 @@ function openCompanyModal(idx){
     });
     updAll();
   })();
+  _bindPartSelects();
   bindBjwPanel();
   bindBjcPanel();
   $('#m-cancel').onclick=function(){root.innerHTML=''};
@@ -8027,6 +8101,7 @@ function openCompanyModal(idx){
     setC('m-chk-전기',c._공종수동설정?_업종.indexOf('전기')>=0:(_업종.indexOf('전기')>=0||(Number(c.시평액||0)+Number(c.실적5||0))>0));
     setC('m-chk-통신',_업종.indexOf('통신')>=0);
     setC('m-chk-소방',_업종.indexOf('소방')>=0);
+    ['전기','통신','소방'].forEach(function(k){var ch=$('#m-chk-'+k);if(ch)ch.dispatchEvent(new Event('change'));});
     toast(c.업체명+' 불러옴','ok');
   });
   // ── 수정모달 그룹 드롭다운 ─────────────────────────────────
@@ -8055,6 +8130,7 @@ function openCompanyModal(idx){
       공사업종:(function(){var r='';var cE=$('#m-chk-전기'),cT=$('#m-chk-통신'),cS=$('#m-chk-소방');
         if(cE&&cE.checked)r+='전기';if(cT&&cT.checked)r+='통신';if(cS&&cS.checked)r+='소방';return r;})(),
       _공종수동설정:true,
+      조건부참여:_readPartConds(), // 2026-12-10 공종별 조건부 참여(참여 불가 추정가격 조건)
       참고:$('#m-참고').value.trim(),
       메모알람on:!!($('#m-메모알람on')&&$('#m-메모알람on').checked),
       메모알람일시:($('#m-메모알람일시')&&$('#m-메모알람일시').value)||'',
