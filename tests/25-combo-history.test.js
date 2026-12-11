@@ -110,3 +110,13 @@ test('동기화 용량 계산은 압축 크기 기준', () => {
   delete w._comboHistGzBytes;
   st.comboHistory = [];
 });
+
+test('최대 보관 1,000건: 넘으면 오래된 기록부터 정리', () => {
+  const { w, st } = setup();
+  assert.strictEqual(w.eval('COMBO_HIST_MAX'), 1000);
+  st.comboHistory = [];
+  for (let i = 0; i < 1005; i++) st.comboHistory.push({ id: 'p' + i, at: new Date(2026, 0, 1, 0, i).toISOString(), upd: 'x', 업체: [] });
+  w.eval('pruneComboHist()');
+  assert.strictEqual(w.eval('comboHistLive().length'), 1000);
+  assert.ok(!w.eval('state.comboHistory.some(r=>r.id==="p0")'), '가장 오래된 기록 정리');
+});
