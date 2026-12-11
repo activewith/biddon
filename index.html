@@ -941,6 +941,11 @@ const state={
   // 2026-10-16: 취소공고 보관함 — [공고취소] 버튼으로 보낸 공고의 조합결과TXT. [{id,cancelledAt(ISO),공고명,공고번호,적격기준,txt,by}]
   // 취소일로부터 1개월 지나면 pruneCancelledBids()가 자동삭제. 전체 계정 공통, Gist 동기화 대상.
   cancelledBids:[],
+  // 2026-12-11: 협정 기록(비다이 학습 데이터) — 조합 '전송' 체크 시 공고 조건·업체·지분율을 1건씩 기록.
+  // [{id,at,upd,by,공고명,공고번호,적격기준,공종,추정가격,기초금액,지역선택,지역의무지분,최소지분율,구성업체수,협정마감일,재공고,조합번호,비교,적격,결과,업체:[{업체명,사업자번호,유형,지분율,지역,자사}]}]
+  // 삭제는 {id,del:true,upd} 표시로 남김(기기 간 병합 시 되살아나지 않도록). 전체 계정 공통.
+  // Gist에는 용량 때문에 gzip 압축본(comboHistGz)으로만 올리고, 받을 때 기기 쪽 기록과 id 기준으로 합친다.
+  comboHistory:[],
   // 2026-09-08: 헤더 "📘 사용법" 버튼이 새 창으로 여는 사용설명서(HTML) 원본. gzip+base64로 저장(외부앱과 동일 방식),
   // 설정 탭바 우측 "사용법UPLOAD" 버튼(관리자 이상)으로 교체 업로드 가능. 전체 계정 공통, Gist로 동기화됨.
   usageGuide:{html:DEFAULT_USAGE_GUIDE_B64,gz:true,updated:'2026-09-08T00:00:00.000Z'},
@@ -1145,6 +1150,7 @@ function gistApplyData(obj){
   if(obj.extApps&&typeof obj.extApps==='object')state.extApps=obj.extApps; // 2026-08-14: 외부앱도 다른 필드와 동일하게 pull 적용
   if(Array.isArray(obj.cancelledBids))state.cancelledBids=obj.cancelledBids; // 2026-10-16 취소공고
   try{pruneCancelledBids();}catch(e){}
+  try{applyRemoteComboHist(obj);}catch(e){console.warn('협정 기록 병합 실패',e);} // 2026-12-11 협정 기록: 덮어쓰지 않고 합침
   if(obj.usageGuide&&typeof obj.usageGuide==='object'&&obj.usageGuide.html)state.usageGuide=obj.usageGuide; // 2026-09-08: 사용법 문서도 다른 기기에서 업로드한 최신본으로 pull 적용
   (function(){var _s=getSession();if(_s)loadBidScreensForUser(_s.id);})();
   try{runExpiryMaintenance();}catch(e){console.warn('runExpiryMaintenance error:',e);}
@@ -1191,6 +1197,7 @@ async function mergeRemoteBidScreensBeforePush(uidOverride){
     var pr=await fetch(GIST_WORKER_URL+'/pull',{headers:syncHeaders()});
     if(!pr.ok)return;
     var remote=JSON.parse(await pr.text());
+    try{await mergeRemoteComboHistInto(remote);}catch(e2){console.warn('협정 기록 병합 실패(로컬 기록으로 push)',e2);} // 2026-12-11
     if(!remote||typeof remote.bidScreensByUser!=='object')return;
     var merged=Object.assign({},remote.bidScreensByUser);
     var s=getSession();
@@ -1220,6 +1227,9 @@ async function gistPushNow(opts){
     for(var _pk in state){if(Object.prototype.hasOwnProperty.call(state,_pk))_pushState[_pk]=state[_pk];}
     delete _pushState.bidScreens;
     delete _pushState.activeBidScreenIndex;
+    // 2026-12-11 협정 기록: 원본 배열 대신 gzip+base64 압축본(comboHistGz)만 올림(동기화 용량 한도 730KB 대비)
+    delete _pushState.comboHistory;
+    try{var _chEnc=await encodeComboHistForPush();if(_chEnc)_pushState[_chEnc.key]=_chEnc.val;}catch(e3){console.warn('협정 기록 압축 실패',e3);_pushState.comboHistory=state.comboHistory;}
     var r=await fetch(GIST_WORKER_URL+'/push',{
       method:'POST',
       headers:syncHeaders({'Content-Type':'application/json'}),
@@ -1734,6 +1744,7 @@ function restoreStateFromBackupObj(obj){
   migrateV1(obj);migrateV2(obj);migrateV3(obj);migrateV4(obj);
   migrateV5(obj);migrateV6(obj);migrateV7(obj);migrateV8(obj);migrateV9(obj);migrateV10(obj);migrateV11(obj);migrateV12(obj);migrateV13(obj);
   if(Array.isArray(obj.cancelledBids)){state.cancelledBids=obj.cancelledBids;try{pruneCancelledBids();}catch(e){}} // 2026-10-16 취소공고
+  if(Array.isArray(obj.comboHistory)){state.comboHistory=mergeComboHistLists(state.comboHistory,obj.comboHistory);} // 2026-12-11 협정 기록: 백업 복원 시에도 지우지 않고 합침
   if(obj.db)state.db=obj.db;
   normalizeCompanyGroups(state.db);
   if(obj.groups)state.groups=obj.groups;
@@ -1876,6 +1887,7 @@ function load(){
     if(obj.extApps&&typeof obj.extApps==='object')state.extApps=obj.extApps; // 2026-08-14: 로컬 재로드 시에도 외부앱 유지
     if(Array.isArray(obj.cancelledBids))state.cancelledBids=obj.cancelledBids; // 2026-10-16 취소공고
     try{pruneCancelledBids();}catch(e){}
+    if(Array.isArray(obj.comboHistory))state.comboHistory=obj.comboHistory; // 2026-12-11 협정 기록
     if(obj.usageGuide&&typeof obj.usageGuide==='object'&&obj.usageGuide.html)state.usageGuide=obj.usageGuide; // 2026-09-08: 로컬 재로드 시에도 업로드한 사용법 문서 유지
     var _s=getSession();
     if(_s)loadBidScreensForUser(_s.id);
@@ -5497,6 +5509,7 @@ function addCancelledBidFromCurrent(){
     combos:JSON.parse(JSON.stringify((state.combos||[]).filter(function(c){return c&&c.slots&&c.slots.some(function(sl){return sl&&String(sl.업체명||'').trim()!=='';});})))
   });
   pruneCancelledBids();
+  try{markComboHistResult(state.combos,'취소');}catch(e){} // 2026-12-11 협정 기록: 이 공고에서 전송한 조합 기록은 결과 '취소'
   return true;
 }
 function _fmtCancelTs(iso){
@@ -5781,6 +5794,7 @@ function getSyncPayloadInfo(){
     var js;try{js=JSON.stringify(state[k]);}catch(e){continue;}
     if(js===undefined)continue;
     var b=_utf8Len(js)+_utf8Len(JSON.stringify(k))+2;
+    if(k==='comboHistory')b=(window._comboHistGzBytes!=null)?window._comboHistGzBytes:Math.round(b*0.15); // 2026-12-11: 압축본으로 올라가므로 압축 크기(미측정이면 추정)로 계산
     parts.push({key:k,bytes:b});total+=b;
   }
   parts.sort(function(a,b){return b.bytes-a.bytes;});
@@ -5797,7 +5811,7 @@ function getSyncPayloadInfo(){
     tempCount:(state.db||[]).filter(function(c){return c&&c.is임시;}).length,myScreens:myScreens,otherScreens:otherScreens,accounts:accounts};
 }
 function _kb(n){return (n/1000).toFixed(0)+'KB';}
-var _SYNC_PART_LABEL={db:'업체DB',bidScreensByUser:'입찰적격판정 화면(탭) — 계정별 합계',extApps:'외부앱',usageGuide:'사용법(설명서)',jobScoreHistory:'일자리가점 히스토리',combos:'조합',kepcoCombos:'한전 조합',railTechDB:'철도기술 DB',settings:'설정'};
+var _SYNC_PART_LABEL={db:'업체DB',bidScreensByUser:'입찰적격판정 화면(탭) — 계정별 합계',extApps:'외부앱',usageGuide:'사용법(설명서)',jobScoreHistory:'일자리가점 히스토리',combos:'조합',kepcoCombos:'한전 조합',railTechDB:'철도기술 DB',settings:'설정',comboHistory:'협정 기록(압축)'};
 function syncAdviceHTML(info){
   var items=[];
   var top=info.parts.slice(0,4).map(function(x){return x.key;});
@@ -9802,7 +9816,7 @@ function showPdfResultModal(found,preview){
       var _nc=JSON.parse(JSON.stringify(rebidItem.combos));
       var _ns=Math.max(1,Math.min(MAX_SLOTS,Number(state.bid.구성업체수)||2));
       // 2026-12-10: 재공고 반영 시 전송 상태는 가져오지 않음(전송 체크 해제·전송시각 삭제)
-      _nc.forEach(function(c){if(!c.slots)c.slots=[];while(c.slots.length<_ns)c.slots.push(emptySlot());c.전송=false;delete c.전송시각;});
+      _nc.forEach(function(c){if(!c.slots)c.slots=[];while(c.slots.length<_ns)c.slots.push(emptySlot());c.전송=false;delete c.전송시각;delete c.기록ID;});
       while(_nc.length<DEFAULT_COMBOS)_nc.push(emptyCombo());
       state.combos=_nc;
       rebidItem.재공고반영At=new Date().toISOString();
@@ -12373,6 +12387,8 @@ function bind(){
       state.combos[sci].전송=t.checked;
       // 2026-11-20: 체크 시각 기록·표시(해제하면 삭제)
       if(t.checked)state.combos[sci].전송시각=new Date().toISOString();else delete state.combos[sci].전송시각;
+      // 2026-12-11 협정 기록: 전송 체크 = 기록 추가(다시 체크하면 최신 구성으로 갱신), 해제 = 기록 삭제
+      try{if(t.checked)recordComboHistory(sci);else unrecordComboHistory(sci);}catch(eH){console.warn('협정 기록 실패',eH);}
       var scard=t.closest('.combo');if(scard)scard.classList.toggle('sent',t.checked);
       var slbl=t.closest('.combo-sent-lbl');
       if(slbl){
@@ -15239,6 +15255,14 @@ function agentTabHTML(){
       '<div style="font-size:12px;color:#374151;display:flex;align-items:center;gap:6px;flex-wrap:wrap">공공데이터포털 서비스키 <input type="password" data-agent-key="dataGoKr" value="'+esc(k.dataGoKr||'')+'" placeholder="일반 인증키(Decoding)" autocomplete="off" style="width:280px;'+inp+'"></div>'+
       '<div style="font-size:12px;color:#374151;margin-top:6px;display:flex;align-items:center;gap:6px;flex-wrap:wrap">Gemini API 키 <input type="password" data-agent-key="gemini" value="'+esc(k.gemini||'')+'" placeholder="LLM 보조 사용 시" autocomplete="off" style="width:280px;'+inp+'"></div>'+
       '<div style="'+note+'">인증키는 Gist 동기화로 올라가지 않고 이 브라우저에만 저장됩니다. 다른 기기에서는 다시 입력해야 합니다.</div></div>'+
+    '<div style="'+sec+'"><div style="'+h+'">📚 협정 기록 (추천 학습 데이터)</div>'+
+      '<div style="'+note+';margin-top:0">조합 카드의 <b>전송</b>을 체크하면 공고 조건(발주처·추정가격·지역 등)과 업체·지분율·적격 여부를 자동으로 기록합니다. 다시 체크하면 최신 구성으로 갱신되고, 체크를 해제하면 기록이 지워집니다. 공고취소하면 결과가 <b>취소</b>로 표시됩니다. 공고 탭이 자동삭제돼도 기록은 남습니다.</div>'+
+      '<div id="combo-hist-panel" style="font-size:12px;color:#374151;margin-top:8px;line-height:1.6"></div>'+
+      '<div style="display:flex;gap:6px;flex-wrap:wrap;margin-top:8px">'+
+        '<button type="button" class="btn btn-sm" id="btn-combo-hist-backfill" style="background:#0891b2">열린 탭의 전송 조합 기록하기</button>'+
+        '<button type="button" class="btn btn-sm" id="btn-combo-hist-csv" style="background:#059669">⬇ CSV 내려받기</button>'+
+      '</div>'+
+      '<div style="'+note+'">기능 추가 전에 이미 전송한 조합은 <b>열린 탭의 전송 조합 기록하기</b>로 한 번 넣어 주세요(현재 탭 외에는 적격 여부가 빈칸). 기록은 다른 기기와 동기화되며, 압축해서 올립니다.</div></div>'+
     '<div style="'+sec+'"><div style="'+h+'">📋 상태</div><div id="agent-status" style="font-size:12px;color:#374151;line-height:1.7"></div></div>'+
   '</div>';
 }
@@ -15271,6 +15295,219 @@ function bindAgentTab(mr){
     el.addEventListener('change',function(){setAgentKey(el.getAttribute('data-agent-key'),(el.value||'').trim());if(AGENT_RT.active)agentTick();renderAgentStatus(mr);});
   });
   renderAgentStatus(mr);
+  // 2026-12-11 협정 기록
+  renderComboHistPanel(page);
+  var _bf=page.querySelector('#btn-combo-hist-backfill');
+  if(_bf)_bf.addEventListener('click',function(){
+    var n=backfillComboHistFromScreens();
+    if(n)save();
+    toast(n?('전송 조합 '+n+'건 기록'):'새로 기록할 전송 조합이 없습니다',n?'ok':'bad');
+    renderComboHistPanel(page);
+  });
+  var _cv=page.querySelector('#btn-combo-hist-csv');
+  if(_cv)_cv.addEventListener('click',downloadComboHistCSV);
+}
+
+// ████ SECTION: 협정 기록(조합 이력) — 비다이 학습 데이터 (2026-12-11) ████
+// 조합 카드 '전송' 체크 = 실제로 보낸 조합으로 보고 공고 조건·업체·지분율을 state.comboHistory에 1건 기록한다.
+//  · 다시 체크하면 같은 기록(combo.기록ID)을 최신 구성으로 갱신, 체크 해제하면 삭제 표시({id,del,upd}).
+//  · 공고취소 시 그 공고에서 전송한 조합의 결과를 '취소'로 표시.
+//  · 협정마감일이 지나 공고 탭이 자동삭제돼도 기록은 남는다. 비다이가 공고 조건별로 자주 짠 업체·지분율을
+//    추천하는 근거 자료로 쓴다(추천 기능은 아직 없음).
+//  · 기기 간 동기화: Push 직전 클라우드 기록과 id 기준으로 합치고(upd가 최신인 쪽 우선), gzip 압축본만 올림.
+var COMBO_HIST_MAX=5000;          // 살아있는 기록 최대 건수(넘으면 오래된 것부터 정리)
+var COMBO_HIST_TOMB_DAYS=180;      // 삭제 표시 보관 기간
+function comboHistList(){if(!Array.isArray(state.comboHistory))state.comboHistory=[];return state.comboHistory;}
+function comboHistLive(){return comboHistList().filter(function(r){return r&&r.id&&!r.del;});}
+function _chNum(v){if(v==null||v==='')return null;var n=Number(String(v).replace(/,/g,''));return isNaN(n)?null:n;}
+function _chId(){return 'ch'+Date.now().toString(36)+Math.random().toString(36).slice(2,6);}
+// bidObj·combo로 기록 1건을 만든다. opts.raw=true면 판정 계산 없이 저장된 슬롯값만 사용(다른 탭 일괄 기록용).
+function buildComboHistRecord(bidObj,combo,ci,opts){
+  opts=opts||{};
+  var b=bidObj||{};
+  var rows=null,ok=null;
+  if(!opts.raw){
+    try{withLegacyDBIfNeeded(function(){var g=calcBid();var res=calcSlot(combo,comboCalcFor(combo,g));rows=res.ROW;ok=!!res.적격;});}
+    catch(e){rows=null;ok=null;}
+  }
+  var members=(rows||combo.slots||[]).filter(function(s){return s&&String(s.업체명||'').trim()!=='';}).map(function(s){
+    var nm=String(s.업체명).trim();
+    var d=(state.db||[]).find(function(x){return x.업체명===nm;})||{};
+    return {업체명:nm,사업자번호:d.사업자번호||'',유형:s.grp||'',지분율:_chNum(s.지분율)||0,지역:d.지역||'',자사:!!d.is자사};
+  });
+  var _s=null;try{_s=getSession();}catch(e){}
+  return {
+    id:'',at:'',upd:'',by:(_s&&(_s.name||_s.id))||'',
+    공고명:b.공고명||'',공고번호:b.공고번호||'',적격기준:b.적격기준||'',공종:b.공종||'',
+    추정가격:_chNum(b.추정가격),기초금액:_chNum(b.기초금액),
+    지역선택:Array.isArray(b.지역선택)?b.지역선택.slice():[],
+    지역의무지분:_chNum(b.지역의무지분),최소지분율:_chNum(b.최소지분율),구성업체수:_chNum(b.구성업체수),
+    협정마감일:b.협정마감일_YMD||'',재공고:!!b.재공고,
+    조합번호:ci+1,비교:!!combo.비교,적격:ok,결과:'',업체:members
+  };
+}
+function _upsertComboHist(rec,oldId,sentAt){
+  var list=comboHistList(),now=new Date().toISOString();
+  var old=oldId?list.find(function(r){return r&&r.id===oldId;}):null;
+  rec.id=old?old.id:_chId();
+  if(old&&!old.del&&old.결과)rec.결과=old.결과;
+  rec.at=sentAt||now;rec.upd=now;
+  if(old)list[list.indexOf(old)]=rec;else list.unshift(rec);
+  pruneComboHist();
+  return rec;
+}
+// 현재 화면의 조합 ci를 기록(이미 기록이 있으면 갱신). 업체가 없으면 기록하지 않음.
+function recordComboHistory(ci){
+  var combo=state.combos&&state.combos[ci];if(!combo)return null;
+  var id=combo.기록ID||'';
+  // 조합 복사로 같은 기록ID를 가진 다른 조합이 있으면 새 기록으로 만든다
+  if(id&&state.combos.some(function(c,i){return i!==ci&&c&&c.기록ID===id;}))id='';
+  var rec=buildComboHistRecord(state.bid,combo,ci);
+  if(!rec.업체.length)return null;
+  _upsertComboHist(rec,id,combo.전송시각);
+  combo.기록ID=rec.id;
+  return rec;
+}
+function unrecordComboHistory(ci){
+  var combo=state.combos&&state.combos[ci];if(!combo||!combo.기록ID)return false;
+  var list=comboHistList(),i=list.findIndex(function(r){return r&&r.id===combo.기록ID;});
+  if(i<0)return false;
+  list[i]={id:combo.기록ID,del:true,upd:new Date().toISOString()};
+  return true;
+}
+function markComboHistResult(combos,result){
+  var now=new Date().toISOString(),n=0;
+  (combos||[]).forEach(function(c){
+    if(!c||!c.기록ID)return;
+    var r=comboHistList().find(function(x){return x&&x.id===c.기록ID&&!x.del;});
+    if(r){r.결과=result;r.upd=now;n++;}
+  });
+  return n;
+}
+function pruneComboHist(){
+  var list=comboHistList(),cut=Date.now()-COMBO_HIST_TOMB_DAYS*86400000;
+  var out=list.filter(function(r){if(!r||!r.id)return false;if(r.del)return new Date(r.upd).getTime()>cut;return true;});
+  var live=out.filter(function(r){return !r.del;});
+  if(live.length>COMBO_HIST_MAX){
+    live.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));});
+    var keep={};live.slice(0,COMBO_HIST_MAX).forEach(function(r){keep[r.id]=1;});
+    out=out.filter(function(r){return r.del||keep[r.id];});
+  }
+  state.comboHistory=out;
+  return out;
+}
+// 두 기록 목록을 id 기준으로 합침 — 같은 id면 upd가 최신인 쪽(삭제 표시 포함) 우선. 최신 기록이 앞.
+function mergeComboHistLists(a,b){
+  var m={};
+  (a||[]).concat(b||[]).forEach(function(r){
+    if(!r||!r.id)return;
+    var o=m[r.id];
+    if(!o||String(r.upd||'')>String(o.upd||''))m[r.id]=r;
+  });
+  return Object.keys(m).map(function(k){return m[k];}).sort(function(x,y){
+    return String(y.at||y.upd||'').localeCompare(String(x.at||x.upd||''));
+  });
+}
+// local에 remote에 없는(또는 더 최신인) 기록이 있는지 — 있으면 Push가 필요
+function comboHistHasLocalExtra(local,remote){
+  var rm={};(remote||[]).forEach(function(r){if(r&&r.id)rm[r.id]=String(r.upd||'');});
+  return (local||[]).some(function(r){return r&&r.id&&(!(r.id in rm)||String(r.upd||'')>rm[r.id]);});
+}
+async function decodeComboHistFromRemote(obj){
+  if(!obj)return null;
+  if(typeof obj.comboHistGz==='string'&&obj.comboHistGz){
+    var bytes=await gzipDecodeBase64ToBytes(obj.comboHistGz);
+    var arr=JSON.parse(new TextDecoder().decode(bytes));
+    return Array.isArray(arr)?arr:[];
+  }
+  if(Array.isArray(obj.comboHistory))return obj.comboHistory; // 압축 미지원 기기가 올린 원본
+  return null;
+}
+// Push 직전: 클라우드 기록을 로컬에 합침(다른 기기에서 추가한 기록 보존)
+async function mergeRemoteComboHistInto(remote){
+  var r=await decodeComboHistFromRemote(remote);
+  if(!r)return;
+  state.comboHistory=mergeComboHistLists(comboHistList(),r);
+  pruneComboHist();
+}
+// Pull 적용: 비동기로 풀어서 합친 뒤 로컬 저장. 로컬에만 있던 기록이 있으면 다음 Push 대상으로 표시.
+function applyRemoteComboHist(obj){
+  if(!obj||(!obj.comboHistGz&&!Array.isArray(obj.comboHistory)))return;
+  decodeComboHistFromRemote(obj).then(function(r){
+    if(!r)return;
+    var extra=comboHistHasLocalExtra(comboHistList(),r);
+    state.comboHistory=mergeComboHistLists(comboHistList(),r);
+    pruneComboHist();
+    try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}catch(e){}
+    if(extra)_gistDirty=true;else{try{_recordSyncedHash();}catch(e){}}
+    try{var pg=document.querySelector('[data-stabpage="agent"]');if(pg)renderComboHistPanel(pg);}catch(e){}
+  }).catch(function(e){console.warn('협정 기록 풀기 실패',e);});
+}
+async function encodeComboHistForPush(){
+  var list=comboHistList();
+  if(!list.length){window._comboHistGzBytes=0;return null;}
+  var json=JSON.stringify(list);
+  if(!supportsCompressionStream())return {key:'comboHistory',val:list};
+  var b64=bytesToBase64(await gzipCompress(json));
+  window._comboHistGzBytes=b64.length+16;
+  return {key:'comboHistGz',val:b64};
+}
+// 지금 열려 있는 내 공고 탭들에서 '전송' 체크됐지만 기록이 없는 조합을 한꺼번에 기록(기능 추가 이전에 전송한 조합용).
+// 현재 탭은 판정 계산 포함, 다른 탭은 저장된 슬롯값만(적격 여부는 빈칸).
+function backfillComboHistFromScreens(){
+  syncActiveBidScreen();
+  var screens=state.bidScreens||[],act=state.activeBidScreenIndex||0,n=0;
+  var has={};comboHistLive().forEach(function(r){has[r.id]=1;});
+  screens.forEach(function(scr,si){
+    if(!scr)return;
+    var isAct=(si===act);
+    var combos=isAct?state.combos:(scr.combos||[]);
+    (combos||[]).forEach(function(c,ci){
+      if(!c||!c.전송)return;
+      if(c.기록ID&&has[c.기록ID])return;
+      if(isAct){if(recordComboHistory(ci))n++;return;}
+      var rec=buildComboHistRecord(scr.bid,c,ci,{raw:true});
+      if(!rec.업체.length)return;
+      _upsertComboHist(rec,'',c.전송시각);c.기록ID=rec.id;n++;
+    });
+  });
+  return n;
+}
+function comboHistCSV(){
+  var head=['전송일시','공고명','공고번호','적격기준','공종','추정가격','기초금액','지역제한','지역의무지분','최소지분율','구성업체수','협정마감일','재공고','조합번호','비교조합','적격','결과','업체명','사업자번호','유형','지분율','업체지역','자사','기록자'];
+  var q=function(v){v=(v==null)?'':String(v);return /[",\n\r]/.test(v)?'"'+v.replace(/"/g,'""')+'"':v;};
+  var lines=[head.join(',')];
+  comboHistLive().forEach(function(r){
+    var base=[_fmtCancelTs(r.at),r.공고명,r.공고번호,r.적격기준,r.공종,r.추정가격,r.기초금액,(r.지역선택||[]).join(' '),r.지역의무지분,r.최소지분율,r.구성업체수,r.협정마감일,r.재공고?'Y':'',r.조합번호,r.비교?'Y':'',r.적격==null?'':(r.적격?'적격':'미달'),r.결과||''];
+    (r.업체||[]).forEach(function(m){
+      lines.push(base.concat([m.업체명,m.사업자번호,m.유형,m.지분율,m.지역,m.자사?'Y':'',r.by||'']).map(q).join(','));
+    });
+  });
+  return '﻿'+lines.join('\r\n');
+}
+function downloadComboHistCSV(){
+  var live=comboHistLive();
+  if(!live.length){toast('협정 기록이 없습니다','bad');return;}
+  var blob=new Blob([comboHistCSV()],{type:'text/csv;charset=utf-8'});
+  var a=document.createElement('a');a.href=URL.createObjectURL(blob);
+  a.download='협정기록_'+_ymdLocal(new Date())+'.csv';
+  document.body.appendChild(a);a.click();setTimeout(function(){URL.revokeObjectURL(a.href);a.remove();},500);
+}
+function comboHistPanelHTML(){
+  var live=comboHistLive();
+  var coSet={};live.forEach(function(r){(r.업체||[]).forEach(function(m){coSet[m.업체명]=1;});});
+  var first=live.length?live[live.length-1].at:'',last=live.length?live[0].at:'';
+  var recent=live.slice(0,8).map(function(r){
+    var mem=(r.업체||[]).map(function(m){return esc(m.업체명)+' '+TRIMDEC(m.지분율)+'%';}).join(', ');
+    return '<li style="margin-bottom:3px"><span style="color:#6b7280">'+esc(_fmtCancelTs(r.at))+'</span> '+esc(r.공고명||r.공고번호||'(공고명 없음)')+
+      ' <span style="color:#6b7280">#'+r.조합번호+'</span>'+(r.결과?' <b style="color:#b45309">['+esc(r.결과)+']</b>':'')+'<br><span style="color:#374151">'+mem+'</span></li>';
+  }).join('');
+  return '현재 <b>'+live.length+'</b>건 · 업체 '+Object.keys(coSet).length+'곳'+
+    (live.length?' · 기간 '+esc(_fmtCancelTs(first).slice(0,10))+' ~ '+esc(_fmtCancelTs(last).slice(0,10)):'')+
+    (recent?'<ul style="margin:8px 0 0 16px;padding:0;font-size:11px;line-height:1.5">'+recent+'</ul>':'');
+}
+function renderComboHistPanel(scope){
+  var el=(scope||document).querySelector('#combo-hist-panel');if(el)el.innerHTML=comboHistPanelHTML();
 }
 
 // ████ SECTION: BOOT (앱 초기화 진입점) ████
