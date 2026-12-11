@@ -120,3 +120,38 @@ test('최대 보관 1,000건: 넘으면 오래된 기록부터 정리', () => {
   assert.strictEqual(w.eval('comboHistLive().length'), 1000);
   assert.ok(!w.eval('state.comboHistory.some(r=>r.id==="p0")'), '가장 오래된 기록 정리');
 });
+
+test('보관: 1,000건 넘친 기록은 보관 대기로 이동(중복 없이), 동기화 데이터엔 미포함', () => {
+  const { w, st } = setup();
+  w.localStorage.removeItem(w.eval('COMBO_HIST_ARCHIVE_KEY'));
+  st.comboHistory = [];
+  for (let i = 0; i < 1003; i++) st.comboHistory.push({ id: 'q' + i, at: new Date(2026, 0, 1, 0, i).toISOString(), upd: 'x', 업체: [] });
+  w.eval('pruneComboHist()');
+  let pend = w.eval('comboHistArchiveGet()');
+  assert.strictEqual(pend.map((r) => r.id).sort().join(','), 'q0,q1,q2');
+  w.eval('comboHistArchiveAdd(comboHistArchiveGet())');
+  assert.strictEqual(w.eval('comboHistArchiveGet().length'), 3, '같은 id 중복 추가 안 됨');
+  assert.ok(!('comboHistArchive' in st));
+  assert.ok(!w.eval('getSyncPayloadInfo()').parts.some((p) => /Archive/.test(p.key)));
+});
+
+test('보관 파일 저장 성공 시 대기 목록 비움, 저장 중 새로 들어온 건 남김', async () => {
+  const { w } = setup();
+  w.eval('comboHistArchiveSet([{id:"a1",at:"x",업체:[]},{id:"a2",at:"x",업체:[]}])');
+  const files = {};
+  const dir = {
+    getFileHandle: async (name) => ({
+      createWritable: async () => ({
+        write: async (d) => { files[name] = d; w.eval('comboHistArchiveAdd([{id:"a3",at:"y",업체:[]}])'); },
+        close: async () => {},
+      }),
+    }),
+  };
+  w.__dir = dir;
+  const n = await w.eval('writeComboHistArchiveFile(window.__dir,"2026-12-12_010000")');
+  assert.strictEqual(n, 2);
+  const name = Object.keys(files)[0];
+  assert.ok(name.startsWith('협정기록_보관_2026-12-12_010000'));
+  assert.strictEqual(w.eval('comboHistArchiveGet()').map((r) => r.id).join(','), 'a3');
+  w.eval('comboHistArchiveSet([])');
+});

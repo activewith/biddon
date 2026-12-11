@@ -1688,7 +1688,10 @@ async function doBackupNow(silent,allowRequest,source){
     await ws.close();
     var bs=getBackupSettings();bs.lastBackup=ts.toISOString();saveBackupSettings(bs);
     saveOfflineHtmlSnapshot(backupDirHandle); // 실패해도 위 데이터 백업 성공에는 영향 없음(별도 try/catch)
-    if(!silent)toast('백업 완료: '+fname,'ok');
+    // 2026-12-12 협정 기록 보관 대기분을 별도 파일로 저장(실패해도 데이터 백업 성공에는 영향 없음, 대기분은 다음 백업 때 재시도)
+    var _chArc=0;try{_chArc=await writeComboHistArchiveFile(backupDirHandle,stamp);}catch(eA){console.warn('협정 기록 보관 파일 저장 실패',eA);}
+    if(_chArc){try{renderComboHistPanel();}catch(e){}}
+    if(!silent)toast('백업 완료: '+fname+(_chArc?' + 협정기록 보관 '+_chArc+'건':''),'ok');
     renderBackupPanel();
     return true;
   }catch(e){console.warn('backup failed',e);if(!silent)toast('백업 실패: '+(e.message||e),'err');return false;}
@@ -15262,7 +15265,7 @@ function agentTabHTML(){
         '<button type="button" class="btn btn-sm" id="btn-combo-hist-backfill" style="background:#0891b2">열린 탭의 전송 조합 기록하기</button>'+
         '<button type="button" class="btn btn-sm" id="btn-combo-hist-csv" style="background:#059669">⬇ CSV 내려받기</button>'+
       '</div>'+
-      '<div style="'+note+'">기능 추가 전에 이미 전송한 조합은 <b>열린 탭의 전송 조합 기록하기</b>로 한 번 넣어 주세요(현재 탭 외에는 적격 여부가 빈칸). 기록은 다른 기기와 동기화되며, 압축해서 올립니다. 최대 '+COMBO_HIST_MAX+'건까지 보관하고 넘으면 오래된 기록부터 지워지니, 그 전에 CSV로 받아 두세요.</div></div>'+
+      '<div style="'+note+'">기능 추가 전에 이미 전송한 조합은 <b>열린 탭의 전송 조합 기록하기</b>로 한 번 넣어 주세요(현재 탭 외에는 적격 여부가 빈칸). 기록은 다른 기기와 동기화되며, 압축해서 올립니다. 최대 '+COMBO_HIST_MAX+'건까지 보관하고 넘으면 오래된 기록은 앱에서 빠지고, 백업 폴더 백업 때 <b>협정기록_보관</b> 파일로 따로 저장됩니다(백업 폴더가 없는 기기는 그 기기에만 보관).</div></div>'+
     '<div style="'+sec+'"><div style="'+h+'">📋 상태</div><div id="agent-status" style="font-size:12px;color:#374151;line-height:1.7"></div></div>'+
   '</div>';
 }
@@ -15391,10 +15394,50 @@ function pruneComboHist(){
   if(live.length>COMBO_HIST_MAX){
     live.sort(function(a,b){return String(b.at||'').localeCompare(String(a.at||''));});
     var keep={};live.slice(0,COMBO_HIST_MAX).forEach(function(r){keep[r.id]=1;});
+    // 2026-12-12: 넘친 기록은 버리지 않고 보관 대기로 옮김 → 다음 백업 때 협정기록_보관 파일로 저장
+    try{comboHistArchiveAdd(live.slice(COMBO_HIST_MAX));}catch(e){console.warn('협정 기록 보관 대기 실패',e);}
     out=out.filter(function(r){return r.del||keep[r.id];});
   }
   state.comboHistory=out;
   return out;
+}
+// ── 협정 기록 보관(2026-12-12) ──
+// 최대 보관 건수를 넘어 앱에서 빠지는 기록을 이 기기의 localStorage(보관 대기)에 모아 두었다가,
+// 백업 폴더 백업(doBackupNow — 앱 실행 자동백업·주기 백업·수동 백업)이 성공할 때
+// '협정기록_보관_날짜.json.gz' 파일로 따로 저장하고 대기 목록을 비운다.
+// 보관 대기는 state 밖에 두므로 Gist 동기화·동기화 용량·일반 백업 파일에 포함되지 않는다.
+// 백업 폴더가 없는 기기(태블릿 등)에서는 대기 목록이 그 기기에만 계속 쌓인다.
+var COMBO_HIST_ARCHIVE_KEY='bidtool_comboHistArchivePending_v1';
+function comboHistArchiveGet(){
+  try{var a=JSON.parse(localStorage.getItem(COMBO_HIST_ARCHIVE_KEY)||'[]');return Array.isArray(a)?a:[];}catch(e){return [];}
+}
+function comboHistArchiveSet(a){
+  try{if(a&&a.length)localStorage.setItem(COMBO_HIST_ARCHIVE_KEY,JSON.stringify(a));else localStorage.removeItem(COMBO_HIST_ARCHIVE_KEY);return true;}
+  catch(e){console.warn('협정 기록 보관 대기 저장 실패',e);return false;}
+}
+function comboHistArchiveAdd(recs){
+  recs=(recs||[]).filter(function(r){return r&&r.id&&!r.del;});
+  if(!recs.length)return 0;
+  var cur=comboHistArchiveGet(),seen={};
+  cur.forEach(function(r){seen[r.id]=1;});
+  var n=0;recs.forEach(function(r){if(!seen[r.id]){cur.push(r);seen[r.id]=1;n++;}});
+  if(n)comboHistArchiveSet(cur);
+  return n;
+}
+// 백업 폴더에 보관 파일 저장. 성공하면 저장한 만큼 대기 목록에서 뺌(저장 중 새로 들어온 건 남김).
+async function writeComboHistArchiveFile(dirHandle,stamp){
+  var pend=comboHistArchiveGet();
+  if(!pend.length||!dirHandle)return 0;
+  var payload=JSON.stringify({type:'comboHistArchive',version:1,exportedAt:new Date().toISOString(),count:pend.length,records:pend});
+  var gz=(typeof CompressionStream!=='undefined');
+  var fname='협정기록_보관_'+stamp+(gz?'.json.gz':'.json');
+  var fh=await dirHandle.getFileHandle(fname,{create:true});
+  var ws=await fh.createWritable();
+  await ws.write(gz?await gzipCompress(payload):payload);
+  await ws.close();
+  var done={};pend.forEach(function(r){done[r.id]=1;});
+  comboHistArchiveSet(comboHistArchiveGet().filter(function(r){return !done[r.id];}));
+  return pend.length;
 }
 // 두 기록 목록을 id 기준으로 합침 — 같은 id면 upd가 최신인 쪽(삭제 표시 포함) 우선. 최신 기록이 앞.
 function mergeComboHistLists(a,b){
@@ -15502,8 +15545,10 @@ function comboHistPanelHTML(){
     return '<li style="margin-bottom:3px"><span style="color:#6b7280">'+esc(_fmtCancelTs(r.at))+'</span> '+esc(r.공고명||r.공고번호||'(공고명 없음)')+
       ' <span style="color:#6b7280">#'+r.조합번호+'</span>'+(r.결과?' <b style="color:#b45309">['+esc(r.결과)+']</b>':'')+'<br><span style="color:#374151">'+mem+'</span></li>';
   }).join('');
+  var pend=comboHistArchiveGet().length;
   return '현재 <b>'+live.length+'</b>건 · 업체 '+Object.keys(coSet).length+'곳'+
     (live.length?' · 기간 '+esc(_fmtCancelTs(first).slice(0,10))+' ~ '+esc(_fmtCancelTs(last).slice(0,10)):'')+
+    (pend?'<br><span style="color:#b45309">보관 대기 '+pend+'건 — 다음 백업 때 백업 폴더에 <b>협정기록_보관</b> 파일로 저장됩니다'+(backupDirHandle?'':' (이 기기는 백업 폴더 미지정: 이 기기에만 보관 중)')+'</span>':'')+
     (recent?'<ul style="margin:8px 0 0 16px;padding:0;font-size:11px;line-height:1.5">'+recent+'</ul>':'');
 }
 function renderComboHistPanel(scope){
