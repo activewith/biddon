@@ -107,3 +107,19 @@ test('제안 지분율은 5% 단위 + 49·51만 (2026-12-11)', () => {
   assert.ok(shares, '제안 없음');
   shares.forEach(v => assert.ok(v % 5 === 0 || v === 49 || v === 51, 'share ' + v));
 });
+test('약정 없는 비자사 지역사는 65% 가정 — 자사 지분 최대보다 우선 (2026-12-11)', () => {
+  ev(`state.bid=Object.assign(defaultBidObj(),{적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,구성업체수:2,지역선택:'충남'});`);
+  ev(`state.db=${JSON.stringify([co({업체명:'자사큰',is자사:true,시평액:5000000000,지역:'대전'}), co({업체명:'지역사',지역:'충남',시평액:5000000000}), co({업체명:'타지역',지역:'경기',시평액:5000000000})])};`);
+  ev(`if(typeof updateRegionState==='function'){try{updateRegionState();}catch(e){}}`);
+  const regs = ev(`JSON.stringify(getRegionList())`);
+  ev(`state.settings.jasaOpt={order:['share','sinindo','credit'],tol:0,step:5,defaultOn:false};`);
+  if (JSON.parse(regs).indexOf('충남') < 0) { ev(`window.__regsBak=getRegionList;getRegionList=function(){return ['충남'];};`); }
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사큰',지분율:70}),Object.assign(emptySlot(),{grp:'지역',업체명:'지역사',지분율:30})]}];`);
+  let o = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll()[0].combo.slots.map(function(s){return s.업체명+':'+s.지분율;}))`));
+  assert.deepEqual(o, ['자사큰:35', '지역사:65']);
+  // 지역 불일치 업체는 가정 없음 → 자사 최대
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사큰',지분율:70}),Object.assign(emptySlot(),{grp:'실적',업체명:'타지역',지분율:30})]}];`);
+  o = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll()[0].combo.slots.map(function(s){return s.업체명+':'+s.지분율;}))`));
+  assert.equal(o[1], '타지역:10');
+  ev(`if(window.__regsBak){getRegionList=window.__regsBak;delete window.__regsBak;}`);
+});
