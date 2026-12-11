@@ -10291,7 +10291,9 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
 //  · 허용폭 T(%p): 자사 지분율 차이가 T 이하이면 같은 것으로 보고 다른 조건을 따른다. 반대로 상위 조건을 지키려면
 //    자사 지분율을 T보다 많이 잃는 경우에는 자사 지분율이 큰 구성을 남긴다(사용자 예: 신용평가 1순위·자사지분 2순위, 차이 5%p 이하면 신용평가 미적용 구성).
 var JASA_OPT_CRITERIA={coverage:'자사 업체 전원 구성(중복 최소)',share:'자사 지분율 최대',sinindo:'신인도 가점 의존 최소',credit:'신용평가 대체 구성 후순위'};
-var JASA_OPT_DEFAULTS={order:['coverage','share','sinindo','credit'],tol:5,step:1,defaultOn:false};
+var JASA_OPT_DEFAULTS={order:['coverage','share','sinindo','credit'],tol:5,step:5,defaultOn:false};
+// 2026-12-11 제안 지분율은 5% 단위(…30·35·40·45·50·55·60·65·70…)만 쓰고, 예외로 49·51만 허용한다.
+function jasaOptShareOK(v){v=Math.round(Number(v)*1e6)/1e6;return v===49||v===51||Math.abs(v/5-Math.round(v/5))<1e-9;}
 function jasaOptSettings(){
   var o=state.settings.jasaOpt;
   if(!o||typeof o!=='object')o=state.settings.jasaOpt={};
@@ -10300,7 +10302,7 @@ function jasaOptSettings(){
   Object.keys(JASA_OPT_CRITERIA).forEach(function(k){if(ord.indexOf(k)<0)ord.push(k);});
   o.order=ord;
   if(!(Number(o.tol)>=0))o.tol=JASA_OPT_DEFAULTS.tol;
-  if([1,2,5,10].indexOf(Number(o.step))<0)o.step=JASA_OPT_DEFAULTS.step;
+  if([5,10].indexOf(Number(o.step))<0)o.step=JASA_OPT_DEFAULTS.step; // 2026-12-11 5% 단위 고정(1·2% 폐지)
   if(typeof o.defaultOn!=='boolean')o.defaultOn=JASA_OPT_DEFAULTS.defaultOn;
   return o;
 }
@@ -10373,7 +10375,7 @@ function jasaOptimizeCombo(combo,calc,cfg){
   })(0,[]);
   var userShares=combo.slots.map(function(s){return Number(s.지분율)||0;});
   var userJasa=jasaIdx.map(function(i){return combo.slots[i].업체명;});
-  var k=used.length,steps=[1,2,5,10],stepIdx=Math.max(0,steps.indexOf(Number(cfg.step)));
+  var k=used.length,steps=[5,10],stepIdx=Math.max(0,steps.indexOf(Number(cfg.step)));
   function estimate(st){var n=Math.floor(100/st);var e=1;for(var i=1;i<k;i++)e=e*(n+i)/i;return e;} // 상한 추정
   while(stepIdx<steps.length-1&&estimate(steps[stepIdx])*assigns.length>40000)stepIdx++;
   var step=steps[stepIdx];
@@ -10401,6 +10403,7 @@ function jasaOptimizeCombo(combo,calc,cfg){
     (function rec(j,rem){
       if(j===k-1){
         if(rem<lo[j]-1e-9||rem>hi[j]+1e-9)return;
+        if(!jasaOptShareOK(rem))return; // 5% 단위·49·51만
         cur[j]=rem;
         used.forEach(function(si,q){tmp.slots[si].지분율=cur[q];});
         evals++;
@@ -10416,7 +10419,9 @@ function jasaOptimizeCombo(combo,calc,cfg){
       var restMin=0,restMax=0;for(var q=j+1;q<k;q++){restMin+=lo[q];restMax+=hi[q];}
       var start=Math.ceil(lo[j]/step)*step,vals=[];
       for(var v=start;v<=hi[j]+1e-9;v+=step)vals.push(v);
-      if(ag[j]!=null&&ag[j]>=lo[j]-1e-9&&ag[j]<=hi[j]+1e-9&&vals.indexOf(ag[j])<0){vals.push(ag[j]);vals.sort(function(x,y){return x-y;});} // 약정값은 탐색 단위와 무관하게 후보에 넣음
+      [49,51].forEach(function(x){if(x>=lo[j]-1e-9&&x<=hi[j]+1e-9&&vals.indexOf(x)<0)vals.push(x);}); // 예외 49·51
+      if(ag[j]!=null&&jasaOptShareOK(ag[j])&&ag[j]>=lo[j]-1e-9&&ag[j]<=hi[j]+1e-9&&vals.indexOf(ag[j])<0)vals.push(ag[j]); // 약정값도 5% 단위·49·51일 때만
+      vals.sort(function(x,y){return x-y;});
       for(var vi=0;vi<vals.length;vi++){
         var vv=vals[vi],left=rem-vv;if(left<restMin-1e-9)break;if(left>restMax+1e-9)continue;
         cur[j]=vv;rec(j+1,left);
@@ -10536,7 +10541,7 @@ function jasaOptTabHTML(){
     '<div id="jopt-order">'+lis+'</div>'+
     '<div style="font-size:12px;color:#374151;font-weight:600;margin-top:8px;display:flex;align-items:center;gap:12px;flex-wrap:wrap">'+
       '<label style="display:inline-flex;align-items:center;gap:6px">지분율 허용폭<input type="number" id="in-jopt-tol" min="0" max="50" step="1" value="'+esc(String(o.tol))+'" style="width:56px;'+inp+'">%p 이하는 같은 것으로 봄</label>'+
-      '<label style="display:inline-flex;align-items:center;gap:6px">탐색 단위<select id="sel-jopt-step" style="'+inp+'">'+[1,2,5,10].map(function(v){return '<option value="'+v+'"'+(Number(o.step)===v?' selected':'')+'>'+v+'%</option>';}).join('')+'</select></label>'+
+      '<label style="display:inline-flex;align-items:center;gap:6px" title="제안 지분율은 5% 단위(30·35·40·45·50·55·60·65·70 등)만 쓰고 49·51만 예외로 허용">탐색 단위<select id="sel-jopt-step" style="'+inp+'">'+[5,10].map(function(v){return '<option value="'+v+'"'+(Number(o.step)===v?' selected':'')+'>'+v+'%</option>';}).join('')+'</select></label>'+
       '<label style="display:inline-flex;align-items:center;gap:4px;cursor:pointer;font-weight:400"><input type="checkbox" id="chk-jopt-default"'+(o.defaultOn?' checked':'')+'>조합 섹션 \'자사최적제안\' 기본 체크</label>'+
     '</div>'+
     '<div style="font-size:11px;color:#6b7280;margin-top:8px;line-height:1.6">'+
@@ -10562,7 +10567,7 @@ function bindJasaOptTab(mr){
     });
   });
   var tol=box.querySelector('#in-jopt-tol');if(tol)tol.addEventListener('change',function(){var v=Number(tol.value);if(tol.value===''||!isFinite(v)||v<0)v=JASA_OPT_DEFAULTS.tol;v=Math.min(50,v);tol.value=v;o.tol=v;save();});
-  var st=box.querySelector('#sel-jopt-step');if(st)st.addEventListener('change',function(){o.step=Number(st.value)||1;save();});
+  var st=box.querySelector('#sel-jopt-step');if(st)st.addEventListener('change',function(){o.step=Number(st.value)||5;save();});
   var df=box.querySelector('#chk-jopt-default');if(df)df.addEventListener('change',function(){o.defaultOn=!!df.checked;save();syncJasaOptCheckbox();});
 }
 function syncJasaOptCheckbox(){var el=document.getElementById('chk-자사최적제안');if(el)el.checked=jasaOptChecked();}

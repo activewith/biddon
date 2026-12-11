@@ -60,7 +60,7 @@ test('약정지분율 준수가 자사 지분율보다 먼저: 파트너 약정 
   ev(`state.settings.jasaOpt={order:['share','sinindo','credit'],tol:5,step:5,defaultOn:false};`);
   ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사큰',지분율:50}),Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:50,개별최대지분율:27})]}];`);
   const names = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll()[0].combo.slots.map(function(s){return s.업체명+':'+s.지분율;}))`));
-  assert.deepEqual(names, ['자사큰:73', '파트너:27']); // 탐색 단위 5%여도 약정값 27은 후보에 포함
+  assert.deepEqual(names, ['자사큰:75', '파트너:25']); // 탐색 단위 5%여도 약정값 27은 후보에 포함
 });
 test('약정을 지키면 부적격일 때만 약정을 최소로 줄임', () => {
   // 파트너 실적만 있고 자사 실적 0 → 파트너 지분이 일정 이상이어야 실적 통과. 약정 27%로는 부족하면 줄이는 대신... 약정 초과는 안 하므로 적격 구성 없음
@@ -77,7 +77,7 @@ test('약정 미달이 허용폭(전체 %p) 미만이면 자사 업체 전원 �
                    {slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'삼성',지분율:55,개별최대지분율:60}),Object.assign(emptySlot(),{grp:'실적',업체명:'창전',지분율:45})]}];`);
   const r = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll().map(function(o){return o.combo.slots.map(function(s){return s.업체명+':'+s.지분율;});}))`));
   assert.equal(r[0][0].split(':')[0], '창흥');
-  assert.deepEqual(r[1], ['삼성:58', '창전:42']); // 창전이 실적을 채우는 최소 약정 미달 2%p(<5)
+  assert.deepEqual(r[1], ['삼성:55', '창전:45']); // 창전이 실적을 채우는 최소 약정 미달 2%p(<5)
   // 허용폭 0이면 약정 우선 → 창전은 40%로 실적 미달이라 창흥으로 교체(중복)
   ev(`state.settings.jasaOpt.tol=0;`);
   const r0 = JSON.parse(ev(`JSON.stringify(jasaOptimizeAll()[1].combo.slots.map(function(s){return s.업체명+':'+s.지분율;}))`));
@@ -94,4 +94,16 @@ test('허용폭은 이하: 차이가 정확히 5%p면 같은 것으로 봄', () 
   const c2 = JSON.stringify([{share:50,sinindo:0,credit:0,diff:0,agreed:5,names:['창전'],id:'a'},{share:50,sinindo:0,credit:0,diff:0,agreed:0,id:'b'}]);
   assert.equal(ev(`_jasaAgreedFilter(${c2},5).length`), 2);
   assert.equal(ev(`_jasaAgreedFilter(${c2},4).length`), 1);
+});
+test('제안 지분율은 5% 단위 + 49·51만 (2026-12-11)', () => {
+  assert.equal(ev(`[30,35,45,49,50,51,55,70,25].every(jasaOptShareOK)`), true);
+  assert.equal(ev(`[43,57,48,52,33].some(jasaOptShareOK)`), false);
+  ev(`state.bid=Object.assign(defaultBidObj(),{적격기준:'조달청',공종:'전기',추정가격:2000000000,기초금액:2200000000,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,구성업체수:2});`);
+  ev(`state.db=${JSON.stringify([co({업체명:'자사큰',is자사:true,시평액:5000000000}), co({업체명:'파트너'})])};`);
+  ev(`state.settings.jasaOpt={order:['share','sinindo','credit'],tol:0,step:1,defaultOn:false};`);
+  ev(`state.combos=[{slots:[Object.assign(emptySlot(),{grp:'실적',업체명:'자사큰',지분율:57}),Object.assign(emptySlot(),{grp:'실적',업체명:'파트너',지분율:43,개별최대지분율:43})]}];`);
+  const o = ev(`(function(){var o=jasaOptimizeAll()[0];return JSON.stringify(o.combo?o.combo.slots.map(function(s){return Number(s.지분율);}):null);})()`);
+  const shares = JSON.parse(o);
+  assert.ok(shares, '제안 없음');
+  shares.forEach(v => assert.ok(v % 5 === 0 || v === 49 || v === 51, 'share ' + v));
 });
