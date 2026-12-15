@@ -625,6 +625,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
         <label class="small" title="참여 중인 공종(전기/통신/소방) 중 시평액이 0이거나 비어 있는 것이 있는 업체만 표시"><input type="checkbox" id="db-filter-시평없음"> 시평 미등록</label>
         <label class="small" title="1회성(임시)으로 분류된 업체만 표시"><input type="checkbox" id="db-filter-임시"> 1회성(임시)</label>
         <button class="btn btn-ghost" id="btn-db-stats" style="border-color:#0f766e;color:#0f766e;margin-left:12px" title="협정 유효업체 기준(시평·실적·감점)으로 업체를 추리고 지역별 분포를 원형그래프로 보기">📊 통계</button>
+        <button class="btn btn-ghost" id="btn-db-list" style="border-color:#1d4ed8;color:#1d4ed8;margin-left:6px" title="지역 앞 체크박스로 고른 업체를 표(엑셀 형식)로 정리 — 항목은 설정>업체DB>리스트 항목에서 선택">📋 리스트</button>
       </div>
       <div class="toolbar" id="db-group-toolbar" style="flex-wrap:wrap;gap:6px;align-items:center;min-height:30px">
         <span style="font-size:12px;color:#6b7280">그룹 보기:</span>
@@ -7183,6 +7184,163 @@ function statsPieSVG(groups,total,sel){
     '<text x="'+cx+'" y="'+(cy+14)+'" text-anchor="middle" font-size="10" fill="#6b7280" pointer-events="none">'+(sel?esc(sel):'전체')+' 업체</text></svg>';
   return svg;
 }
+// ████ SECTION: 업체DB 리스트 (2026-12-15) ████
+// 지역 앞 체크박스로 고른 업체를 설정>업체DB>리스트 항목에서 고른 열로 표 정리 → 수정(리스트에만 반영) → xlsx 다운로드.
+// 선택 상태는 화면 세션 동안만 유지(저장 안 함). 열 선택은 이 브라우저 localStorage에 저장.
+var dbListSel=new Set();
+function dbListKey(c){return String(c.사업자번호||'').trim()||('name:'+String(c.업체명||'').trim());}
+var DBLIST_COLS_KEY='jodal_dblist_cols_v1';
+var DBLIST_COLS=[
+  {k:'지역',label:'지역',def:true},
+  {k:'가점',label:'가점',def:false},
+  {k:'감점',label:'감점',def:false},
+  {k:'업체명',label:'업체명',def:true},
+  {k:'종목',label:'종목',def:true},
+  {k:'실적5',label:'5년실적',def:true,num:true},
+  {k:'시평액',label:'시평액',def:true,num:true},
+  {k:'실적3',label:'3년실적',def:true,num:true},
+  {k:'약정',label:'약정(%)',def:false},
+  {k:'부채',label:'부채%',def:false},
+  {k:'유동',label:'유동%',def:false},
+  {k:'공사업등록',label:'공사업등록',def:false},
+  {k:'신용평가',label:'신용평가',def:true},
+  {k:'안전보건',label:'안전보건',def:true},
+  {k:'사업자번호',label:'사업자번호',def:true},
+  {k:'그룹',label:'그룹',def:false},
+  {k:'메모',label:'메모',def:false}
+];
+function dbListLoadCols(){
+  try{var v=JSON.parse(localStorage.getItem(DBLIST_COLS_KEY)||'null');if(Array.isArray(v)&&v.length)return v.filter(function(k){return DBLIST_COLS.some(function(x){return x.k===k;});});}catch(e){}
+  return DBLIST_COLS.filter(function(x){return x.def;}).map(function(x){return x.k;});
+}
+function dbListSaveCols(keys){try{localStorage.setItem(DBLIST_COLS_KEY,JSON.stringify(keys));}catch(e){}}
+function dbListHtmlText(h){var d=document.createElement('div');d.innerHTML=h||'';var t=(d.textContent||'').trim();return t==='-'?'':t;}
+function dbListCellValue(c,k){
+  var ti=companyTradeInfo(c);var rep=ti.rep;
+  var pd=rep?getCompPerfData(c,rep):{실적5:0,실적3:0,시평액:0,공사업등록일:'',부채비율:c.부채비율,유동비율:c.유동비율};
+  switch(k){
+    case '지역':return c.지역||'';
+    case '가점':return dbListHtmlText(dbGapHTML(c));
+    case '감점':return dbListHtmlText(dbGamHTML(c,rep));
+    case '업체명':return c.업체명||'';
+    case '종목':return [ti.hasE?'전기':'',ti.hasT?'통신':'',ti.hasS?'소방':''].filter(Boolean).join('/');
+    case '실적5':return Number(pd.실적5)||0;
+    case '시평액':return Number(pd.시평액)||0;
+    case '실적3':return Number(pd.실적3)||0;
+    case '약정':return (c.개별최대지분율!=null&&c.개별최대지분율!=='')?c.개별최대지분율+'%':'';
+    case '부채':return pd.부채비율!=null?pd.부채비율+'%':'';
+    case '유동':return pd.유동비율!=null?pd.유동비율+'%':'';
+    case '공사업등록':return pd.공사업등록일||'';
+    case '신용평가':return c.신용평가||'';
+    case '안전보건':var sd=safetyDisplayStr(c.안전보건시스템||'');return sd==='-'?'':sd;
+    case '사업자번호':return c.사업자번호||'';
+    case '그룹':return (c.groups||[]).join(', ');
+    case '메모':return c.참고||'';
+  }
+  return '';
+}
+function dbListSyncHeader(){
+  var all=document.getElementById('dblist-all-chk');
+  var rows=document.querySelectorAll('#db-table tbody .dblist-row-chk');
+  if(all){
+    var n=rows.length,k=0;rows.forEach(function(cb){if(cb.checked)k++;});
+    all.checked=n>0&&k===n;all.indeterminate=k>0&&k<n;
+  }
+  var b=document.getElementById('btn-db-list');
+  if(b)b.textContent='📋 리스트'+(dbListSel&&dbListSel.size?' ('+dbListSel.size+')':'');
+}
+// 선택된 업체를 DB 화면 표시 순서대로(필터로 가려진 선택 업체는 뒤에) 반환
+function dbListSelectedCompanies(){
+  var byKey={};state.db.forEach(function(c){var k=dbListKey(c);if(!byKey[k])byKey[k]=c;});
+  var out=[],seen={};
+  document.querySelectorAll('#db-table tbody .dblist-row-chk').forEach(function(cb){
+    var k=cb.dataset.key;if(dbListSel.has(k)&&byKey[k]&&!seen[k]){seen[k]=1;out.push(byKey[k]);}
+  });
+  dbListSel.forEach(function(k){if(!seen[k]&&byKey[k]){seen[k]=1;out.push(byKey[k]);}});
+  return out;
+}
+function showDbListModal(){
+  var comps=dbListSelectedCompanies();
+  if(!comps.length){toast('지역 앞 체크박스로 리스트에 넣을 업체를 먼저 선택하세요','bad');return;}
+  var keys=dbListLoadCols();
+  if(!keys.length){toast('설정>업체DB>리스트 항목에서 표시할 항목을 1개 이상 체크하세요','bad');return;}
+  var cols=keys.map(function(k){return DBLIST_COLS.filter(function(x){return x.k===k;})[0];});
+  var heads=cols.map(function(x){return x.label;});
+  var data=comps.map(function(c){return cols.map(function(x){return dbListCellValue(c,x.k);});});
+  var editing=false;
+  function fmt(v,col){return (col.num&&typeof v==='number')?(v?FMT_NUM(v):''):String(v==null?'':v);}
+  var cs='border:1px solid #d1d5db;padding:3px 6px;font-size:12px;white-space:nowrap';
+  function tableHTML(){
+    return '<thead><tr><th style="'+cs+';background:#e5e7eb;color:#6b7280;width:32px">#</th>'+heads.map(function(h,ci){return '<th class="dbl-h" data-ci="'+ci+'" style="'+cs+';background:#f3f4f6;font-weight:700;text-align:center">'+esc(h)+'</th>';}).join('')+'</tr></thead>'+
+      '<tbody>'+data.map(function(r,ri){return '<tr><td style="'+cs+';background:#f9fafb;color:#9ca3af;text-align:center">'+(ri+1)+
+        (editing?' <button type="button" class="dbl-del" data-ri="'+ri+'" title="이 행을 리스트에서 빼기" style="border:none;background:none;color:#dc2626;cursor:pointer;padding:0;font-size:11px">✕</button>':'')+'</td>'+
+        r.map(function(v,ci){var col=cols[ci];return '<td class="dbl-c" data-ri="'+ri+'" data-ci="'+ci+'" style="'+cs+';text-align:'+(col.num?'right':'left')+'">'+esc(fmt(v,col))+'</td>';}).join('')+'</tr>';}).join('')+'</tbody>';
+  }
+  MODAL_ROOT.innerHTML='<div class="modal-back"><div class="modal" style="width:1100px;max-width:96vw">'+
+    '<h3>📋 업체 리스트 <span id="dbl-count" style="font-size:12px;color:#6b7280;font-weight:400"></span></h3>'+
+    '<div id="dbl-note" style="font-size:11px;color:#6b7280;margin-bottom:6px">항목 변경은 설정 &gt; 업체DB &gt; 리스트 항목. 수정한 내용은 이 리스트(다운로드 파일)에만 반영되고 업체DB는 바뀌지 않습니다.</div>'+
+    '<div style="max-height:60vh;overflow:auto;border:1px solid #e5e7eb;border-radius:6px"><table id="dbl-table" style="border-collapse:collapse;width:auto;min-width:100%"></table></div>'+
+    '<div style="display:flex;gap:6px;justify-content:flex-end;margin-top:12px">'+
+      '<button class="btn btn-ghost" id="dbl-edit" style="border-color:#d97706;color:#b45309">✏ 수정</button>'+
+      '<button class="btn" id="dbl-xlsx" style="background:#16a34a">⬇ 다운로드(xlsx)</button>'+
+      '<button class="btn btn-ghost" id="dbl-close">닫기</button>'+
+    '</div>'+
+  '</div></div>';
+  function readBack(){ // 수정 중 편집한 셀 값을 data/heads에 반영
+    document.querySelectorAll('#dbl-table .dbl-h').forEach(function(th){heads[+th.dataset.ci]=th.textContent.trim();});
+    document.querySelectorAll('#dbl-table .dbl-c').forEach(function(td){
+      var ri=+td.dataset.ri,ci=+td.dataset.ci,col=cols[ci],t=td.textContent.trim();
+      if(col.num){var n=Number(t.replace(/,/g,''));data[ri][ci]=(t!==''&&isFinite(n))?n:t;}else data[ri][ci]=t;
+    });
+  }
+  function render(){
+    var tb=$('#dbl-table');tb.innerHTML=tableHTML();
+    tb.querySelectorAll('.dbl-h,.dbl-c').forEach(function(el){el.contentEditable=editing?'true':'false';if(editing)el.style.background=el.classList.contains('dbl-h')?'#fef3c7':'#fffbeb';});
+    $('#dbl-count').textContent='— '+data.length+'개 업체';
+    $('#dbl-edit').textContent=editing?'✔ 수정완료':'✏ 수정';
+  }
+  render();
+  $('#dbl-table').addEventListener('click',function(e){
+    var b=e.target.closest('.dbl-del');if(!b)return;
+    readBack();data.splice(+b.dataset.ri,1);render();
+  });
+  $('#dbl-edit').addEventListener('click',function(){if(editing)readBack();editing=!editing;render();});
+  $('#dbl-xlsx').addEventListener('click',function(){
+    if(editing)readBack();
+    var aoa=[heads.slice()].concat(data.map(function(r){return r.slice();}));
+    var ws=XLSX.utils.aoa_to_sheet(aoa);
+    ws['!cols']=heads.map(function(h,ci){var w=String(h).length*2+2;data.forEach(function(r){var v=r[ci];var s=(typeof v==='number')?FMT_NUM(v):String(v==null?'':v);var l=0;for(var i=0;i<s.length;i++)l+=s.charCodeAt(i)>255?2:1;if(l+2>w)w=l+2;});return {wch:Math.min(w,50)};});
+    for(var ri=0;ri<data.length;ri++)for(var ci=0;ci<cols.length;ci++){if(typeof data[ri][ci]==='number'){var a=XLSX.utils.encode_cell({r:ri+1,c:ci});if(ws[a])ws[a].z='#,##0';}}
+    var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'업체리스트');
+    var d=new Date(),pad=function(n){return (n<10?'0':'')+n;};
+    var fn='업체리스트_'+d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+'_'+pad(d.getHours())+pad(d.getMinutes())+'.xlsx';
+    XLSX.writeFile(wb,fn);toast('xlsx 저장 완료: '+fn,'ok');
+  });
+  $('#dbl-close').addEventListener('click',function(){MODAL_ROOT.innerHTML='';});
+}
+// 설정>업체DB '리스트 항목' 체크박스 — 바뀌는 즉시 저장
+document.addEventListener('change',function(e){
+  var t=e.target;if(!t.classList||!t.classList.contains('dblist-col-chk'))return;
+  var keys=[];document.querySelectorAll('.dblist-col-chk').forEach(function(cb){if(cb.checked)keys.push(cb.dataset.k);});
+  dbListSaveCols(keys);
+});
+document.addEventListener('click',function(e){
+  var t=e.target;if(!t||t.id!=='dblist-col-reset')return;
+  var def=DBLIST_COLS.filter(function(x){return x.def;}).map(function(x){return x.k;});
+  document.querySelectorAll('.dblist-col-chk').forEach(function(cb){cb.checked=def.indexOf(cb.dataset.k)>=0;});
+  dbListSaveCols(def);
+});
+function dbListSettingsHTML(){
+  var cur=dbListLoadCols();
+  return '<div style="margin:12px 16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc">'+
+    '<div style="font-weight:700;font-size:13px;color:#1e293b;margin-bottom:6px">📋 리스트 항목</div>'+
+    '<div style="font-size:11px;color:#6b7280;margin-bottom:8px">업체DB 화면 <b>📋 리스트</b> 버튼으로 만드는 표에 넣을 항목입니다. 체크하는 즉시 저장(이 브라우저 기준), 표의 열 순서는 아래 순서와 같습니다.</div>'+
+    '<div style="display:flex;flex-wrap:wrap;gap:6px 14px;font-size:12px">'+
+      DBLIST_COLS.map(function(x){return '<label style="display:flex;align-items:center;gap:3px;white-space:nowrap"><input type="checkbox" class="dblist-col-chk" data-k="'+x.k+'"'+(cur.indexOf(x.k)>=0?' checked':'')+'> '+esc(x.label)+'</label>';}).join('')+
+    '</div>'+
+    '<div style="text-align:right;margin-top:8px"><button type="button" class="btn btn-sm btn-ghost" id="dblist-col-reset" style="font-size:11px">기본값으로</button></div>'+
+  '</div>';
+}
 function showStatsModal(){
   var f=statsLoadFilter();
   var selReg=null;
@@ -7437,7 +7595,7 @@ function refreshDB(){
       '</span>'):'<span style="color:#d1d5db">-</span>';
     var tr=document.createElement('tr');tr.className='hover';
     tr.innerHTML=
-      '<td class="l">'+esc(c.지역||'')+'</td>'+
+      '<td class="l" style="white-space:nowrap"><input type="checkbox" class="dblist-row-chk" data-key="'+esc(dbListKey(c))+'"'+((dbListSel&&dbListSel.has(dbListKey(c)))?' checked':'')+' style="margin:0 4px 0 0;vertical-align:middle;cursor:pointer" title="리스트에 넣을 업체 선택">'+esc(c.지역||'')+'</td>'+
       '<td>'+dbGapHTML(c)+'</td>'+
       '<td>'+dbGamHTML(c,repJong)+'</td>'+
       '<td class="l" style="white-space:normal;word-break:keep-all;max-width:150px;vertical-align:top">'+
@@ -7491,7 +7649,8 @@ function refreshDB(){
     rowsOut.forEach(function(ro){tbody.appendChild(ro.tr);});
   }
   // "지역" 헤더 자리에 현재 화면(필터 적용)에 표시된 업체 수를 카운트 표시 (각 행의 지역값 자체는 그대로 유지)
-  var thRegion=document.getElementById('db-th-지역');if(thRegion)thRegion.textContent=shown;
+  var thRegion=document.getElementById('db-th-지역');if(thRegion)thRegion.innerHTML='<input type="checkbox" id="dblist-all-chk" style="margin:0 4px 0 0;vertical-align:middle;cursor:pointer" title="화면에 표시된 업체 전체 선택/해제">'+shown;
+  dbListSyncHeader();
   var dbRegs=Array.from(new Set(state.db.map(function(c){return c.지역;}).filter(Boolean))).sort();
   syncRegionOptions($('#db-region-filter'),dbRegs,false);
   syncAllRegionOptions(getRegionMasterList());
@@ -12803,6 +12962,7 @@ function bind(){
               '<button class="btn" id="cdb-avg-save" style="background:#7c3aed">저장</button>'+
             '</div>'+
           '</div>'+
+          dbListSettingsHTML()+
         '</div>'+
         '<div class="settings-tabpage" data-stabpage="bidinput" style="display:none">'+
           '<div class="settings-subtabbar">'+
@@ -13722,6 +13882,19 @@ function bind(){
   $('#btn-add-company').addEventListener('click',function(){openCompanyModal(null);});
   $('#btn-import-cert').addEventListener('click',openCertModal);
   $('#btn-db-stats').addEventListener('click',showStatsModal);
+  $('#btn-db-list').addEventListener('click',showDbListModal);
+  $('#db-table').addEventListener('change',function(e){
+    var t=e.target;
+    if(t.classList&&t.classList.contains('dblist-row-chk')){
+      if(t.checked)dbListSel.add(t.dataset.key);else dbListSel.delete(t.dataset.key);
+      dbListSyncHeader();
+    }else if(t.id==='dblist-all-chk'){
+      document.querySelectorAll('#db-table tbody .dblist-row-chk').forEach(function(cb){
+        cb.checked=t.checked;if(t.checked)dbListSel.add(cb.dataset.key);else dbListSel.delete(cb.dataset.key);
+      });
+      dbListSyncHeader();
+    }
+  });
   $('#btn-exp-alert').addEventListener('click',function(){
     var nowActive=this.classList.toggle('active');
     this.style.background=nowActive?'#dc2626':'';
