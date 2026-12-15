@@ -48,3 +48,17 @@ test('수동 지정 칸·사용 끔·한전·빈 조합은 그대로', () => {
   o = run(w, { 표시실적합: false }, { E6: 1e9, E3: 1e9 }, { used: 0, 합산실적: 0, 합산시평: 0 });
   assert.strictEqual(o.combo.표시실적합, false);
 });
+
+// 2026-12-15: 여유비율·사용 여부가 다시 열면 기본값으로 돌아가던 문제(불러오기·Pull 복원 누락) 수정
+test('여유비율·사용 설정이 불러오기/Pull 후에도 유지', () => {
+  const { window: w } = loadApp();
+  w.eval('delete state.settings.autoSumChk;delete state.settings.autoSumMarginPct');
+  w.eval("localStorage.setItem(STORE_KEY,JSON.stringify({settings:{autoSumChk:false,autoSumMarginPct:20}}));load()");
+  assert.strictEqual(w.eval('autoSumMarginPct()'), 20);
+  assert.strictEqual(w.eval('state.settings.autoSumChk'), false);
+  w.eval('delete state.settings.autoSumChk;delete state.settings.autoSumMarginPct');
+  w.eval('gistApplyData({settings:{autoSumChk:false,autoSumMarginPct:15}})');
+  assert.strictEqual(w.eval('autoSumMarginPct()'), 15);
+  assert.strictEqual(w.eval('state.settings.autoSumChk'), false);
+  w.eval('delete state.settings.autoSumChk;delete state.settings.autoSumMarginPct');
+});

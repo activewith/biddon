@@ -86,7 +86,7 @@ test('에이전트: 자동 활성화 기본값은 꺼짐, 부팅 시 켜지지 �
   assert.equal(ev(`agentSettings().autoStart`), false);
   ev(`initAgentOnBoot();`);
   assert.equal(ev(`AGENT_RT.active`), false);
-  assert.match(w.document.getElementById('btn-nav-agent').textContent, /OFF/);
+  assert.match(w.document.getElementById('btn-nav-agent').textContent, /^BiddAIoff$/);
 });
 test('에이전트: 자동 활성화 켜면 부팅 시 활성, 버튼으로 끄기', () => {
   ev(`state.settings.agent.autoStart=true;initAgentOnBoot();`);
