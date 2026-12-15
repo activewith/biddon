@@ -7595,10 +7595,19 @@ function refreshDB(){
     if(_ti.hasE)_trades.push({t:'전기',col:(Number(c.시평액)>0?'#2563eb':'#9ca3af')});
     if(_ti.hasT)_trades.push({t:'통신',col:(Number(c.통신_시평액)>0?'#059669':'#9ca3af')});
     if(_ti.hasS)_trades.push({t:'소방',col:(Number(c.소방_시평액)>0?'#dc2626':'#9ca3af')});
-    var _tfs=_trades.length<=1?'10px':_trades.length===2?'9px':'8px';
-    var tradeColHTML=_trades.length?('<span style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:1.15">'+
+    // 2026-12-15: 종목 2개 이상이면 5년실적/시평액/3년실적도 종목별로 세로 나열 — 종목 배지와 숫자를 같은 글자크기·줄높이로 맞춰 줄이 정렬되게 함
+    var _multi=_trades.length>=2;
+    var _tfs=_trades.length<=1?'10px':_trades.length===2?'11px':'10px';
+    var _tlh=_multi?'1.35':'1.15';
+    var tradeColHTML=_trades.length?('<span style="display:inline-flex;flex-direction:column;align-items:center;justify-content:center;line-height:'+_tlh+'">'+
       _trades.map(function(x){return '<span style="font-size:'+_tfs+';font-weight:700;color:'+x.col+'">'+x.t+'</span>';}).join('')+
       '</span>'):'<span style="color:#d1d5db">-</span>';
+    function _perfCellHTML(field){
+      if(!_multi)return FMT_NUM(pd[field]);
+      return '<span style="display:inline-flex;flex-direction:column;align-items:flex-end;line-height:'+_tlh+';font-size:'+_tfs+'">'+
+        _trades.map(function(x){var v=getCompPerfData(c,x.t)[field];return '<span title="'+x.t+'">'+FMT_NUM(v)+'</span>';}).join('')+
+        '</span>';
+    }
     var tr=document.createElement('tr');tr.className='hover';
     tr.innerHTML=
       '<td class="l" style="white-space:nowrap"><input type="checkbox" class="dblist-row-chk" data-key="'+esc(dbListKey(c))+'"'+((dbListSel&&dbListSel.has(dbListKey(c)))?' checked':'')+' style="margin:0 4px 0 0;vertical-align:middle;cursor:pointer" title="리스트에 넣을 업체 선택">'+esc(c.지역||'')+'</td>'+
@@ -7616,9 +7625,9 @@ function refreshDB(){
           :'')+
       '</td>'+
       '<td class="c">'+tradeColHTML+'</td>'+
-      '<td>'+FMT_NUM(pd.실적5)+'</td>'+
-      '<td>'+FMT_NUM(pd.시평액)+'</td>'+
-      '<td>'+FMT_NUM(pd.실적3)+'</td>'+
+      '<td>'+_perfCellHTML('실적5')+'</td>'+
+      '<td>'+_perfCellHTML('시평액')+'</td>'+
+      '<td>'+_perfCellHTML('실적3')+'</td>'+
       '<td class="c" style="color:#7c3aed;font-weight:600">'+(c.개별최대지분율!=null&&c.개별최대지분율!==''?c.개별최대지분율+'%':'')+'</td>'+
       '<td class="c" style="color:#7c3aed">'+(pd.부채비율!=null?pd.부채비율+'%':'<span style="color:#d1d5db">-</span>')+'</td>'+
       '<td class="c" style="color:#7c3aed">'+(pd.유동비율!=null?pd.유동비율+'%':'<span style="color:#d1d5db">-</span>')+'</td>'+
