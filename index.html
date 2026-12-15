@@ -522,7 +522,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
         </div>
         <button class="btn" id="btn-reset-bid" style="background:#111827;color:#fff;border-color:#111827" title="이 공고의 조합결과TXT를 [취소공고]로 보내고(취소일 기록, 1개월 보관) 입력값을 초기화합니다">공고취소</button>
         <button class="btn btn-ghost" id="btn-msg-summary" title="한줄요약 및 메모 보기/복사" style="border-color:#7c3aed;color:#7c3aed">📋 한줄요약/메모</button>
-        <label class="btn btn-ghost" id="lbl-투찰확인" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-color:#0f766e;color:#0f766e;font-weight:700" title="체크하면, 업체DB에서 실적업체로 분류된 업체가 대표사로 조합된 경우 협정마감일 16:00에 투찰 확인 알림을 띄웁니다. [확인]을 누를 때까지 10분마다 다시 알림, 다음날 09:20~10:00 재알림 후 10:00에 종료(그때까지 이 탭은 자동삭제 보류)"><input type="checkbox" id="chk-투찰확인" style="width:15px;height:15px;margin:0;cursor:pointer">투찰확인</label>
+        <label class="btn btn-ghost" id="lbl-투찰확인" style="display:inline-flex;align-items:center;gap:5px;cursor:pointer;border-color:#0f766e;color:#0f766e;font-weight:700" title="체크하면, 설정>알림설정>투찰알람의 알람 대상(기본값: 업체DB 실적업체)이 대표사로 조합된 경우 협정마감일 16:00에 투찰 확인 알림을 띄웁니다. [확인]을 누를 때까지 10분마다 다시 알림, 다음날 09:20~10:00 재알림 후 10:00에 종료(그때까지 이 탭은 자동삭제 보류)"><input type="checkbox" id="chk-투찰확인" style="width:15px;height:15px;margin:0;cursor:pointer">투찰확인</label>
       </div>
       <!-- 업계평균 입력은 DB탭에서 관리 -->
       <div class="summary" style="margin-top:10px">
@@ -921,7 +921,7 @@ const state={
   db:[],
   groups:[],
   bid:_initBid,
-  settings:{keywords:{기초금액:'',추정가격:'',시평제한:'',분담시평:'',지역의무지분:'',최소지분율:'',구성업체수:'',배수:'',투찰률:'',A값:'',lh순공사원가:'',lh지분율기준:''},기초배율:1.1,기초알람:{daysBefore:5,dailyAfter:true,excludeJijaUnder30:true},투찰알람:{autoCheckEok:30},regionList:DEFAULT_REGIONS.slice(),companyAvg:{전기_평균부채:null,전기_평균유동:null,통신_평균부채:null,통신_평균유동:null,소방_평균부채:null,소방_평균유동:null,기준연도:null,수정일시:null,_archivedFor:null},eligNotes:{},eligGuideUrls:{},regionNotes:{},eligTables:null,eligTablesUpdated:null,customInstitutions:[],dedNoteTpl:DEFAULT_DED_NOTE_TPL,dedNoteTplV:3,dedNoteInTxt:true,dedNoteInConfirm:false},
+  settings:{keywords:{기초금액:'',추정가격:'',시평제한:'',분담시평:'',지역의무지분:'',최소지분율:'',구성업체수:'',배수:'',투찰률:'',A값:'',lh순공사원가:'',lh지분율기준:''},기초배율:1.1,기초알람:{daysBefore:5,dailyAfter:true,excludeJijaUnder30:true},투찰알람:{autoCheckEok:30,targets:{자사:false,실적:true,전체:false}},regionList:DEFAULT_REGIONS.slice(),companyAvg:{전기_평균부채:null,전기_평균유동:null,통신_평균부채:null,통신_평균유동:null,소방_평균부채:null,소방_평균유동:null,기준연도:null,수정일시:null,_archivedFor:null},eligNotes:{},eligGuideUrls:{},regionNotes:{},eligTables:null,eligTablesUpdated:null,customInstitutions:[],dedNoteTpl:DEFAULT_DED_NOTE_TPL,dedNoteTplV:3,dedNoteInTxt:true,dedNoteInConfirm:false},
   combos:_initCombos,
   kepcoBid:_initKepcoBid,
   kepcoCombos:_initKepcoCombos,
@@ -5383,6 +5383,25 @@ function isBidCheckOn(b){
 // - 2차: 미확인 시 다음날 09:20 ~ 10:00 사이. 10:00에 알림 종료.
 // - 2026-11-12: [확인]을 누르기 전까지 위 두 구간 안에서 10분마다 다시 알림(BID_CHECK_REPEAT_MS)
 // - 알림창 [확인] → b.투찰확인완료=true. 미확인 상태에서는 2차 알림일까지 탭 자동삭제를 보류(autoRemoveExpiredBidScreens). 2026-11-19: 알림은 보정 마감일 기준(bidCheckAlarmDays).
+// 2026-12-15: 투찰알람 알람 대상 — 기본값 실적사만. 모든업체면 업체DB 등록 여부와 무관하게 대표사 전부.
+function getBidCheckTargets(){
+  var cfg=(state.settings&&state.settings.투찰알람)||{};
+  var t=cfg.targets;
+  if(!t||typeof t!=='object')return{자사:false,실적:true,전체:false};
+  return{자사:!!t.자사,실적:!!t.실적,전체:!!t.전체};
+}
+function isBidCheckTargetRep(c,nm){
+  var t=getBidCheckTargets();
+  if(t.전체)return !!nm;
+  if(!c)return false;
+  return !!((t.자사&&c.is자사)||(t.실적&&c.is실적));
+}
+function getBidCheckTargetLabel(){
+  var t=getBidCheckTargets();
+  if(t.전체)return '모든 업체';
+  var a=[];if(t.자사)a.push('자사');if(t.실적)a.push('실적업체');
+  return a.length?a.join('·'):'(알람 대상 없음)';
+}
 function getBidCheckJeokReps(scr){
   var out=[];
   ((scr&&scr.combos)||[]).forEach(function(combo){
@@ -5392,8 +5411,9 @@ function getBidCheckJeokReps(scr){
     rest.forEach(function(r){var p=Number(r.지분율)||0;if(p>repPct){repPct=p;rep=r;}});
     var nm=(rep.업체명||'').trim();
     // 2026-11-11: 실적사 판정은 슬롯 유형(grp)이 아니라 업체DB '분류>실적업체'(c.is실적) 체크 기준
+    // 2026-12-15: 설정>알림설정>투찰알람 '알람 대상'(자사/실적사/모든업체) 기준으로 대표사 판정
     var c=(state.db||[]).find(function(x){return x&&(x.업체명||'').trim()===nm;});
-    if(c&&c.is실적&&out.indexOf(nm)<0)out.push(nm);
+    if(isBidCheckTargetRep(c,nm)&&out.indexOf(nm)<0)out.push(nm);
   });
   return out;
 }
@@ -5726,7 +5746,7 @@ function showExpiryAlertModal(){
     ):'')+
     (checkList.length?(
       '<div style="font-weight:700;font-size:13px;color:#1e293b;margin:14px 0 4px">✅ 투찰확인 ('+checkList.length+'건)</div>'+
-      '<p style="font-size:12px;color:var(--muted);margin-bottom:8px">[투찰확인]을 체크한 공고 중 실적업체(업체DB 분류)가 대표사인 조합이 있는 공고입니다 · 협정마감일 16:00부터 [확인]을 누를 때까지 10분마다 알림(다음날 09:20~10:00 재알림, 10:00에 종료) · 노란 문구를 누르면 "공고명 공고번호"(1줄) + "투찰여부 확인부탁드립니다."(2줄)가 복사됩니다 · [확인]을 누르면 알림이 끝나고 마감일 지난 탭은 다음 정리 때 자동삭제됩니다</p>'+
+      '<p style="font-size:12px;color:var(--muted);margin-bottom:8px">[투찰확인]을 체크한 공고 중 '+esc(getBidCheckTargetLabel())+'(업체DB 분류, 설정>알림설정>투찰알람 알람 대상)가 대표사인 조합이 있는 공고입니다 · 협정마감일 16:00부터 [확인]을 누를 때까지 10분마다 알림(다음날 09:20~10:00 재알림, 10:00에 종료) · 노란 문구를 누르면 "공고명 공고번호"(1줄) + "투찰여부 확인부탁드립니다."(2줄)가 복사됩니다 · [확인]을 누르면 알림이 끝나고 마감일 지난 탭은 다음 정리 때 자동삭제됩니다</p>'+
       '<table class="exp-alert-tbl" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="padding:5px 8px;width:50px">확인</th><th class="l" style="padding:5px 8px;width:40%">공고명</th><th class="l" style="padding:5px 8px">상세</th></tr></thead><tbody>'+checkRows+'</tbody></table>'
     ):'')+
     '<div style="text-align:right;margin-top:12px"><button class="btn btn-ghost" id="m-cancel">닫기</button></div>'+
@@ -13095,6 +13115,11 @@ function bind(){
                 '<span style="font-size:12px;color:#374151">억 이상 공고에는 자동 체크한다.</span>'+
                 '<button type="button" class="btn btn-sm" id="skw-투찰알람-save" style="background:#6366f1">저장</button>'+
               '</div>'+
+              (function(){var _t=getBidCheckTargets();var _cb=function(k,lab){return '<label style="display:inline-flex;align-items:center;gap:4px;font-size:12px;color:#374151;cursor:pointer"><input type="checkbox" id="skw-투찰알람-t-'+k+'" '+(_t[k]?'checked':'')+'>'+lab+'</label>';};
+                return '<div style="display:flex;align-items:center;flex-wrap:wrap;gap:12px;margin-top:8px">'+
+                  '<span style="font-size:12px;color:#374151">알람 대상 :</span>'+_cb('자사','자사')+_cb('실적','실적사')+_cb('전체','모든업체')+
+                  '<span style="font-size:11px;color:#6b7280">(기본값 : 실적사 · 조합의 대표사 기준 · [저장]으로 반영)</span>'+
+                '</div>';})()+
               '<div style="font-size:11px;color:#6b7280;margin-top:6px;line-height:1.5">공고에서 [투찰확인]을 직접 해제하면 그 공고는 자동 체크하지 않습니다.</div>'+
             '</div>'+
           '</div>'+
@@ -13286,9 +13311,12 @@ function bind(){
           var raw=_eokEl?String(_eokEl.value).trim():'';
           var v=Number(raw);
           state.settings.투찰알람.autoCheckEok=(raw!==''&&!isNaN(v)&&v>=0)?v:null;
+          // 2026-12-15: 알람 대상(자사/실적사/모든업체)
+          var _g=function(k){var e=document.getElementById('skw-투찰알람-t-'+k);return !!(e&&e.checked);};
+          state.settings.투찰알람.targets={자사:_g('자사'),실적:_g('실적'),전체:_g('전체')};
           save();
           var _tcN=$('#chk-투찰확인');if(_tcN)_tcN.checked=isBidCheckOn(state.bid);
-          toast(state.settings.투찰알람.autoCheckEok!=null?('투찰알람: 추정가격 '+state.settings.투찰알람.autoCheckEok+'억 이상 자동 체크'):'투찰알람 자동체크 사용 안 함','ok');
+          toast((state.settings.투찰알람.autoCheckEok!=null?('투찰알람: 추정가격 '+state.settings.투찰알람.autoCheckEok+'억 이상 자동 체크'):'투찰알람 자동체크 사용 안 함')+' · 알람 대상: '+getBidCheckTargetLabel(),'ok');
         };
       })();
       document.getElementById('skw-save').onclick=function(){
