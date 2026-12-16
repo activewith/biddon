@@ -9310,7 +9310,7 @@ function extractBidFields(t){
     if(!m)m=t.match(/입찰참가자격등록[^\d]{0,20}마감일시[^\d]*(20\d{2})[.년-]\s*(\d{1,2})[.월-]\s*(\d{1,2})/);
     // 4순위: "마감일시" (단, 입찰마감 포함 가능성 있으므로 3순위 이하)
     if(!m)m=t.match(/마감일시[^\d]*(20\d{2})[.년-]\s*(\d{1,2})[.월-]\s*(\d{1,2})/);
-    if(m)r.등록마감일=('0'+m[2]).slice(-2)+'/'+(('0'+m[3]).slice(-2));
+    if(m){r.등록마감일=('0'+m[2]).slice(-2)+'/'+(('0'+m[3]).slice(-2));r.등록마감일_YMD=m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);}
   })();
 
   // ── 협정마감일 추출 (탭 자동삭제 전용) ────────────────────────────────
@@ -9321,6 +9321,8 @@ function extractBidFields(t){
   (function(){
     var m=t.match(/협\s*정\s*마\s*감\s*일[\s\S]{0,30}?(20\d{2})[/\-.년]\s*(\d{1,2})[/\-.월]\s*(\d{1,2})/);
     if(m)r.협정마감일_YMD=m[1]+'-'+('0'+m[2]).slice(-2)+'-'+('0'+m[3]).slice(-2);
+    // 2026-12-16: 한전 공고는 '협정마감일' 문구가 없음(신청 마감일시만 있음) → 협정마감일=등록마감일로 간주
+    if(!r.협정마감일_YMD&&r.적격기준==='한전'&&r.등록마감일_YMD)r.협정마감일_YMD=r.등록마감일_YMD;
   })();
 
   // ── 기초금액 0원 여부 → label 결정 ──────────────────────────────
@@ -9590,7 +9592,7 @@ function showPdfResultModal(found,preview){
   // 그 외 미검출 항목은 버튼을 막지 않고, 대신 추출값 칸을 직접입력 가능한 입력란으로 대체한다.
   var commonKeys=(found.적격기준==='한전'||found.적격기준==='국방부')?['공종','지역선택','추정가격','기초금액','적격기준','투찰률','A값']:['공종','지역선택','추정가격','기초금액','지역의무지분','최소지분율','구성업체수','적격기준','투찰률','A값'];
   var fallbackKeys={기초금액:1,A값:1}; // 미검출이어도 "미정"으로 표시하고 버튼을 막지 않음
-  var excludeKeys=['공사명','공고번호','발주처','마감일','등록마감일','협정마감일_YMD','기초금액_label','한전분담비율'];
+  var excludeKeys=['공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','한전분담비율'];
   if(found.적격기준==='한전')excludeKeys=excludeKeys.concat(['시평제한','분담시평']);
   if(found.적격기준==='국방부')excludeKeys=excludeKeys.concat(['지역의무지분','최소지분율','구성업체수']); // 2026-12-07: 국방부는 공동계약 없음 — 공동도급 항목을 필수·개별항목 어디에도 표시하지 않음
   var _regionList=getRegionMasterList();
@@ -14421,6 +14423,16 @@ function _showConfirmPopCore(ci){ return withLegacyDBIfNeeded(function(){
     catch(err){navigator.clipboard&&navigator.clipboard.writeText(t.value).then(function(){toast('복사 완료','ok');});}
   };
   mr.querySelector('.modal-back').addEventListener('click',function(ev){if(ev.target===this)mr.innerHTML='';});
+  // 2026-12-16: 확정 버튼 클릭(사용자 제스처) 안에서 바로 클립보드 복사 — 팝업은 확인용으로 그대로 표시
+  (function(){
+    var t=document.getElementById('m-cf-txt');if(!t)return;
+    var ok=false;
+    try{t.focus();t.select();ok=document.execCommand('copy');}catch(e){ok=false;}
+    if(ok){toast('확정메세지 복사 완료','ok');return;}
+    if(navigator.clipboard&&navigator.clipboard.writeText){
+      navigator.clipboard.writeText(t.value).then(function(){toast('확정메세지 복사 완료','ok');},function(){toast('자동 복사 실패 — [복사] 버튼을 눌러주세요','err');});
+    }
+  })();
   setTimeout(function(){var t=document.getElementById('m-cf-txt');if(t)t.select();},50);
 }); }
 
@@ -14687,7 +14699,20 @@ function ensureUserBidPartition(id){
 // 협정마감일_YMD가 없는 화면(공고문분석을 아직 안 했거나 해당 라벨을 못 찾은 경우)은 손대지 않는다.
 // 수동 삭제(deleteBidScreen)와 동일하게 최소 1개 화면은 항상 남겨둔다.
 // 반환값: {changed:bool, removedNames:[...]} — 호출부에서 렌더링/토스트 여부 판단용.
+// 2026-12-16: 이미 저장된 한전 탭 중 협정마감일_YMD가 비어 있고 등록마감일(b.마감일, MM/DD)만 있는 경우
+// 협정마감일=등록마감일로 채움. 연도는 공고명 저장일시(없으면 오늘) 기준으로 가장 가까운 해를 선택.
+function fillKepcoAgreeYMD(b){
+  if(!b||b.협정마감일_YMD||b.적격기준!=='한전')return false;
+  var m=String(b.마감일||'').match(/^(\d{1,2})\/(\d{1,2})$/);if(!m)return false;
+  var base=b.공고명저장일시?new Date(b.공고명저장일시):new Date();
+  if(isNaN(base.getTime()))base=new Date();
+  var mo=Number(m[1]),dd=Number(m[2]),y=base.getFullYear(),bm=base.getMonth()+1;
+  if(mo-bm>6)y--;else if(bm-mo>6)y++;
+  b.협정마감일_YMD=y+'-'+('0'+mo).slice(-2)+'-'+('0'+dd).slice(-2);
+  return true;
+}
 function autoRemoveExpiredBidScreens(){
+  (state.bidScreens||[]).forEach(function(s){if(s&&s.bid)fillKepcoAgreeYMD(s.bid);});
   if(!state.bidScreens||state.bidScreens.length<=1)return{changed:false,removedNames:[]};
   var today=new Date();today.setHours(0,0,0,0);
   var removedNames=[];
