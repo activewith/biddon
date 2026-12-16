@@ -15,17 +15,30 @@ test('한전 공고: 신청 마감일시 → 협정마감일_YMD', () => {
   assert.strictEqual(r.등록마감일, '12/17');
   assert.strictEqual(r.협정마감일_YMD, '2026-12-17');
 });
-test('한전 아닌 공고: 협정마감일 문구 없으면 협정마감일_YMD 비움(기존 동작 유지)', () => {
-  const r = ex('조달청\n입찰참가자격등록 마감일시 : 2026.12.20 18:00');
-  assert.strictEqual(r.등록마감일, '12/20');
-  assert.ok(!r.협정마감일_YMD);
+test('협정마감일 없는 공고(국방부 등): 등록마감일 라벨 → 협정마감일_YMD', () => {
+  const r = ex('국군재정관리단\n입찰일정\n등록마감일\n2026/12/20 18:00\n투찰마감일\n2026/12/21 10:00');
+  assert.strictEqual(r.협정마감일_YMD, '2026-12-20');
+});
+test('협정마감일 있으면 협정마감일 우선', () => {
+  const r = ex('입찰일정\n등록마감일\n2026/12/20 18:00\n협정마감일\n2026/12/19 18:00');
+  assert.strictEqual(r.협정마감일_YMD, '2026-12-19');
+});
+test('"입찰참가자격 등록 마감" 본문 문구는 제외', () => {
+  assert.ok(!ex('조달청\n입찰참가자격등록 마감일시 : 2026.12.20 18:00').협정마감일_YMD);
+  assert.ok(!ex('입찰참가자격 등록 마감일 2026. 12. 20.').협정마감일_YMD);
+  assert.ok(!ex('입찰참가 등록마감일: 2026-12-20').협정마감일_YMD);
+});
+test('마감일시만 있는 문구(입찰마감 등)는 협정마감일로 안 씀', () => {
+  assert.ok(!ex('입찰 마감일시 : 2026. 12. 18. 14:00').협정마감일_YMD);
 });
 test('기존 저장된 한전 탭 보정: 마감일 MM/DD + 저장일시 연도', () => {
   w.eval(`window.__b1={적격기준:'한전',마감일:'12/17',협정마감일_YMD:'',공고명저장일시:'2026-12-10T01:00:00Z'};
           window.__b2={적격기준:'한전',마감일:'01/05',협정마감일_YMD:'',공고명저장일시:'2026-12-28T01:00:00Z'};
           window.__b3={적격기준:'조달청',마감일:'12/17',협정마감일_YMD:''};
-          fillKepcoAgreeYMD(__b1);fillKepcoAgreeYMD(__b2);fillKepcoAgreeYMD(__b3);`);
+          window.__b4={적격기준:'국방부',마감일:'12/20',협정마감일_YMD:'',공고명저장일시:'2026-12-15T01:00:00Z'};
+          fillKepcoAgreeYMD(__b1);fillKepcoAgreeYMD(__b2);fillKepcoAgreeYMD(__b3);fillKepcoAgreeYMD(__b4);`);
   assert.strictEqual(w.__b1.협정마감일_YMD, '2026-12-17');
   assert.strictEqual(w.__b2.협정마감일_YMD, '2027-01-05');
   assert.strictEqual(w.__b3.협정마감일_YMD, '');
+  assert.strictEqual(w.__b4.협정마감일_YMD, '2026-12-20');
 });
