@@ -42,3 +42,9 @@ test('기존 저장된 한전 탭 보정: 마감일 MM/DD + 저장일시 연도'
   assert.strictEqual(w.__b3.협정마감일_YMD, '');
   assert.strictEqual(w.__b4.협정마감일_YMD, '2026-12-20');
 });
+test('국방부 실공고(26-A-00부대 전기공사 1772): 등록마감일 2026/12/15 → 협정마감일', () => {
+  const M = fs.readFileSync(path.join(__dirname, 'fixtures/mnd-1772-2026-12.txt'), 'utf8');
+  const r = ex(M);
+  assert.strictEqual(r.적격기준, '국방부');
+  assert.strictEqual(r.협정마감일_YMD, '2026-12-15');
+});
