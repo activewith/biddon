@@ -10648,6 +10648,9 @@ function openPerfRankModal(opts){
   }
   function render(focusIdx){
     var sc=ov.querySelector('[data-pr-scroll]'),top=sc?sc.scrollTop:0;
+    // 2026-12-17 버그수정: 다시 그리기 전에 기존 번호칸 핸들러 해제 — 포커스된 칸이 innerHTML 교체로 제거될 때
+    // blur→change(apply)가 다시 불려 innerHTML을 중첩 교체하면 NotFoundError 발생
+    ov.querySelectorAll('[data-pr-num]').forEach(function(o){o.onchange=null;o.onkeydown=null;o.onblur=null;});
     ov.innerHTML='<div class="modal" style="min-width:380px;max-width:520px;max-height:86vh;display:flex;flex-direction:column">'+
       '<h3 style="margin-top:0">📊 실적사 우선순위</h3>'+
       '<p style="font-size:12px;color:var(--muted);margin:0 0 8px">BiddAI 자동구성에서 자사 다음으로 이 순서대로 실적사를 붙입니다. 줄을 <b>끌어서 옮기거나</b>, 번호 칸에 <b>원하는 순위를 입력하고 Enter</b>를 누르세요.</p>'+
@@ -10655,7 +10658,7 @@ function openPerfRankModal(opts){
       '<div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px"><button type="button" class="btn btn-ghost" data-pr-cancel>취소</button><button type="button" class="btn" data-pr-save style="background:#2563eb">순위 저장</button></div></div>';
     var sc2=ov.querySelector('[data-pr-scroll]');if(sc2)sc2.scrollTop=top;
     ov.querySelectorAll('[data-pr-num]').forEach(function(inp){
-      var apply=function(){var i=Number(inp.dataset.prNum),v=parseInt(inp.value,10);if(!(v>=1)){inp.value=i+1;return;}if(v-1!==i){moveTo(i,v-1);render(Math.max(0,Math.min(list.length-1,v-1)));}};
+      var _done=false;var apply=function(){if(_done)return;var i=Number(inp.dataset.prNum),v=parseInt(inp.value,10);if(!(v>=1)){inp.value=i+1;return;}if(v-1!==i){_done=true;moveTo(i,v-1);render(Math.max(0,Math.min(list.length-1,v-1)));}};
       inp.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();apply();}};
       inp.onchange=apply;
       inp.onmousedown=function(e){e.stopPropagation();};
