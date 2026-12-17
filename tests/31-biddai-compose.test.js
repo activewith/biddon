@@ -106,3 +106,28 @@ test('c영역: 신인도 보완 가능하면 지역사 지분을 낮춰 조합, 
   assert.equal(o.combos.length, 0);
   assert.deepEqual(o.unRegions, ['감점사(c)']);
 });
+test('실적사 순위 창: 기존 실적업체 체크·[순위] 버튼으로 열림, 번호 입력·드래그로 이동', () => {
+  setup();
+  ev(`canManageCompanyDB=function(){return true;};MODAL_ROOT.innerHTML='';openCompanyModal(state.db.findIndex(function(c){return c.업체명==='실A';}));`);
+  const cb = w.document.getElementById('m-is실적');
+  cb.checked = false; cb.dispatchEvent(new w.Event('change',{bubbles:true}));
+  cb.checked = true; cb.dispatchEvent(new w.Event('change',{bubbles:true}));
+  const top = () => [...w.document.querySelectorAll('.modal')].pop();
+  assert.match(top().textContent, /실A\s*이 업체/);                       // 이미 있는 업체는 '이 업체'로 강조
+  // 번호 입력: 실A(3위) → 1위
+  const inp = top().querySelector('[data-pr-num="2"]'); inp.value = '1';
+  inp.dispatchEvent(new w.KeyboardEvent('keydown',{key:'Enter'}));
+  const names = () => [...top().querySelectorAll('[data-pr-row] td:nth-child(3)')].map(td => td.textContent.replace(/(이 업체|추가)$/,'').trim());
+  assert.deepEqual(names(), ['실A','실B','실C']);
+  // 드래그: 실C(3위)를 실A 위(1위)로
+  const rows = top().querySelectorAll('[data-pr-row]');
+  rows[2].dispatchEvent(new w.Event('dragstart'));
+  const drop = new w.Event('drop'); drop.clientY = -9999; rows[0].dispatchEvent(drop);
+  assert.deepEqual(names(), ['실C','실A','실B']);
+  top().querySelector('[data-pr-save]').click();
+  assert.deepEqual(JSON.parse(ev(`JSON.stringify(perfRankList())`)), ['실C','실A','실B']);
+  w.document.querySelector('[data-perf-rank-for="m"]').click();
+  assert.match(top().textContent, /실적사 우선순위/);
+  top().querySelector('[data-pr-cancel]').click();
+  ev(`MODAL_ROOT.innerHTML='';`);
+});
