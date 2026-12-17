@@ -38,14 +38,22 @@ body{margin:0;font-family:"Malgun Gothic","Apple SD Gothic Neo","Noto Sans KR",s
 /* 2026-09-10: 기존 overflow:hidden 때문에 창을 좁히면(640px 미만 모바일 전환 이전 구간, 예: 700~1100px)
    nav/검색/한전적격 등 우측 버튼들이 화면 밖으로 밀려나면서 그대로 잘려 보이지도, 눌리지도 않던 문제.
    #bid-screen-tabs와 동일한 패턴(overflow-x:auto+얇은 스크롤바)으로 바꿔 가로 스크롤로 접근 가능하게 함. */
-header{background:#1e293b;color:#fff;padding:10px 16px;display:flex;align-items:center;gap:16px;flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#475569 #1e293b}
+/* 2026-12-17: 빈 공간(gap·padding·버튼 여백)을 창 폭에 비례(clamp+vw)하도록 바꿔, 창을 줄여도 가로 스크롤바가
+   먼저 생기지 않게 함. 스크롤(overflow-x:auto)은 그래도 안 들어갈 때만 쓰는 최후 수단으로 남김. */
+header{background:#1e293b;color:#fff;padding:10px clamp(6px,0.8vw,16px);display:flex;align-items:center;gap:clamp(4px,0.75vw,16px);flex-wrap:nowrap;overflow-x:auto;overflow-y:hidden;scrollbar-width:thin;scrollbar-color:#475569 #1e293b}
 header::-webkit-scrollbar{height:6px}
 header::-webkit-scrollbar-thumb{background:#475569;border-radius:3px}
 header::-webkit-scrollbar-track{background:#1e293b}
 header>*{flex-shrink:0}
 header h1{margin:0;font-size:16px;font-weight:700}
-header nav{display:flex;gap:4px;flex:0 0 auto}
-header nav button{background:#334155;color:#fff;border:none;padding:6px 14px;border-radius:6px;cursor:pointer;font-size:13px;white-space:nowrap}
+header nav{display:flex;gap:clamp(2px,0.2vw,4px);flex:0 0 auto}
+#bid-tab-search-box{flex-shrink:1!important}
+#bid-tab-search-box>button{flex-shrink:0;white-space:nowrap}
+#in-bid-tab-search{width:clamp(60px,6.2vw,120px)!important;min-width:0}
+/* 2026-12-17: 1400px 이하(노트북 등)에서는 글자·버튼 여백을 한 단계 줄여 스크롤 없이 한 줄에 들어가게 함 */
+@media (max-width:1400px) and (min-width:641px){header{gap:4px;padding:10px 6px}header h1{font-size:15px!important}header nav button{font-size:12px;padding:6px 7px}#btn-gist-sync{padding:4px 6px;font-size:11px}#session-info{font-size:11px}#bid-tab-search-box>button#btn-bid-tab-search{padding:6px 8px}}
+
+header nav button{background:#334155;color:#fff;border:none;padding:6px clamp(6px,0.7vw,14px);border-radius:6px;cursor:pointer;font-size:13px;white-space:nowrap}
 header nav button.active{background:var(--primary)}
 /* ── 2026-07-31: '입찰적격판정' 버튼 색상 실험(짙은 네이비 → 오렌지)을 모두 원복. 다른 nav 버튼과
    동일한 기본 스타일(header nav button/.active)을 그대로 씀 — 별도 색상 규칙 없음 ── */
@@ -284,7 +292,7 @@ body.auth-unlocked #app-shell{display:block}
 .login-box input{padding:8px 10px;border:1px solid var(--border);border-radius:6px;font-size:13px;font-family:inherit;box-sizing:border-box;width:100%}
 .login-box .err{min-height:16px;font-size:11px;color:#dc2626;margin:4px 0 8px;line-height:1.4}
 .login-box button{width:100%;padding:9px;font-size:13px}
-#session-info{display:flex;align-items:center;gap:6px;margin-left:6px}
+#session-info{display:flex;align-items:center;gap:clamp(2px,0.2vw,6px);margin-left:clamp(0px,0.3vw,6px)}
 #session-user-label{color:#cbd5e1;font-size:11px;white-space:nowrap}
 /* 일반사용자(user) 권한 제한: 설정/백업/계정/업체 등록·수정 접근 차단 */
 body.role-user #btn-settings,
@@ -724,7 +732,13 @@ var LIMIT_100=10000000000;
 var LIMIT_10=1000000000;
 
 const FLOOR1=function(x){return Math.floor((Number(x)||0)*100)/100;}; // 지분율 등 %: 소수 2째 자리에서 내림(2026-07-28: 표시정밀도 1→2자리 상향)
-const FLOOR3=function(x){return Math.floor((Number(x)||0)*1000)/1000;};
+const FLOOR3=function(x){return Math.floor((Number(x)||0)*1000+1e-9)/1000;}; // 2026-12-17: 부동소수점 오차 보정(+1e-9)
+// 2026-12-17: 점수 표시는 반올림(toFixed) 대신 버림 — 95.00점인데 미달로 보이는 문제 방지(보수적 표시).
+// +1e-9는 95가 94.9999999999로 계산되는 부동소수점 오차 보정용. 판정(PASS95)도 같은 기준으로 맞춤.
+const FLOOR2=function(x){return Math.floor((Number(x)||0)*100+1e-9)/100;};
+const FIX2=function(x){var v=FLOOR2(x);if(Object.is(v,-0))v=0;return v.toFixed(2);};
+const FIX3=function(x){var v=Math.floor((Number(x)||0)*1000+1e-9)/1000;if(Object.is(v,-0))v=0;return v.toFixed(3);};
+const PASS95=function(x){return FLOOR2(x)>=95;};
 const ROUND3=function(x){return Math.round((Number(x)||0)*1000)/1000;}; // 신인도/감점: 소수 4째 자리에서 반올림 → 3째 자리까지 표현
 const FMT_NUM=function(n){return (n==null||n===''||isNaN(n))?'':Number(n).toLocaleString('ko-KR');};
 const DEFAULT_DED_NOTE_TPL='[보완불가]'; // 2026-11-05: 기본값 [보완불가] (10-30엔 빈 값). 입력칸을 비우면 멘트 미표시
@@ -2675,7 +2689,7 @@ function railSoloScore(c,calc){
   // 낙관 계산하지 않고, 구간별 캡값(50억~100억=45 / 10억~50억·3억~10억=65)으로 보수적으로 고정한다.
   var rail가격점수=tier.가격cap점수;
   var total=rail실적점수+rail기술점수+rail경영상태점수+rail신인도점수+rail시공계획점수+rail가격점수;
-  return {total:total,ok:total>=95,기술점수:rail기술점수,기술매칭:!!rtEntry};
+  return {total:total,ok:PASS95(total),기술점수:rail기술점수,기술매칭:!!rtEntry};
 }
 
 // ── 철도기술점수 탭: DB 렌더링/CRUD ────────────────────────────────────
@@ -2713,7 +2727,7 @@ function renderRailTechCard(entry){
       '<button type="button" class="btn btn-sm railtech-xlsx" data-rtxlsx="'+id+'" style="background:#fff;color:#dc2626;border:1px solid #dc2626;padding:2px 8px" title="이 업체를 xlsx로 저장 (체크된 인원만 포함)">xlsx저장</button>'+
       '<span class="small" style="color:#9ca3af;white-space:nowrap" data-rtmeta="'+id+'">'+(entry.수정일?('최종수정 '+railTechFmtDate(entry.수정일)):'')+'</span>'+
       '<span class="small" data-rtcount="'+id+'" title="체크된 인원/전체 인원 (체크 해제된 인원은 점수 계산에서만 제외되고 목록에는 유지됩니다)">인원 '+checkedN+'/'+totalN+'명</span>'+
-      '<span style="font-weight:700;color:#0369a1;font-size:13px" data-rttotal="'+id+'">총합산점수 '+total.toFixed(3)+'</span>'+
+      '<span style="font-weight:700;color:#0369a1;font-size:13px" data-rttotal="'+id+'">총합산점수 '+FIX3(total)+'</span>'+
       '<button type="button" class="btn btn-sm btn-bad railtech-delcompany" data-rtid="'+id+'">업체 삭제</button>'+
     '</div>'+
     '<div class="railtech-body" data-rtbody="'+id+'" style="'+(collapsed?'display:none;':'')+'padding:8px;overflow-x:auto">'+
@@ -2750,7 +2764,7 @@ function renderRailTechRow(id,ri,row){
     '<td><input type="number" class="railtech-field" data-rtfield="'+id+'-'+ri+'-소장참여일수" value="'+(row.소장참여일수||0)+'" min="0" style="width:72px;text-align:right;padding:2px 4px"></td>'+
     '<td class="c">'+c.yr2+'년</td>'+
     '<td class="c">'+c.mgmtCoef.toFixed(2)+'</td>'+
-    '<td class="c" style="font-weight:700">'+c.score.toFixed(3)+'</td>'+
+    '<td class="c" style="font-weight:700">'+FIX3(c.score)+'</td>'+
     '<td class="c"><button type="button" class="btn btn-sm btn-ghost railtech-delrow" data-rtrowdel="'+id+'-'+ri+'" title="삭제">×</button></td>'+
   '</tr>';
 }
@@ -2767,14 +2781,14 @@ function refreshRailTechRowCalc(rid,ri){
   tds[7].textContent=c.careerCoef.toFixed(2);
   tds[9].textContent=c.yr2+'년';
   tds[10].textContent=c.mgmtCoef.toFixed(2);
-  tds[11].textContent=c.score.toFixed(3);
+  tds[11].textContent=FIX3(c.score);
 }
 function refreshRailTechCompanyTotal(rid){
   var entry=(state.railTechDB||[]).find(function(x){return x.id===rid;});
   if(!entry)return;
   var total=railTechCompanyTotal(entry);
   var el=document.querySelector('[data-rttotal="'+rid+'"]');
-  if(el)el.textContent='총합산점수 '+total.toFixed(3);
+  if(el)el.textContent='총합산점수 '+FIX3(total);
 }
 // 업체/인원 데이터 변경 감지 → 최종수정일 자동 갱신
 function railTechTouch(entry){
@@ -3377,7 +3391,7 @@ const 적격기준_LH = {
     var _가산점0=Math.max(0,Math.floor(_입찰가격득점0-_기본가격0));
     var _lh가격0=_기본가격0+_가산점0;
     var _lh총점0=_lh시공경험0+_lh경영상태0+_lh신인도0+_lh하도급0+_lh자재인력0+_lh가격0;
-    return{총점:_lh총점0,적격:_lh총점0>=95,시공경험:_lh시공경험0,경영상태:_lh경영상태0,신인도:_lh신인도0,하도급:_lh하도급0,자재인력:_lh자재인력0,가격:_lh가격0,실적점수:_lh실적점수0,품질:_lh품질득점0};
+    return{총점:_lh총점0,적격:PASS95(_lh총점0),시공경험:_lh시공경험0,경영상태:_lh경영상태0,신인도:_lh신인도0,하도급:_lh하도급0,자재인력:_lh자재인력0,가격:_lh가격0,실적점수:_lh실적점수0,품질:_lh품질득점0};
   },
   // 최종 적격 판정: 1순위(실적·시평·순신인도) 충족 시 그대로 적격, 하나라도 미달이면 2순위(95점 점수제)로
   // 재판정. calcSlot()의 "else if(calc.isLH)" 분기 그대로 이동 — 조건 순서·문구·신용등급 구제(2회) 동일.
@@ -3410,14 +3424,14 @@ const 적격기준_LH = {
     var 투찰금액2=A값?(예정가격-A값)*H7+A값:예정가격*H7;
     var lh가격=적격기준_LH.priceScore(투찰금액2,예정가격,A값,E5>=LIMIT_50);
     var lh총점=lh시공경험+lh경영상태+lh신인도+lh하도급+lh자재인력+lh가격;
-    var lh점수적격=lh총점>=95;
+    var lh점수적격=PASS95(lh총점);
     // ② 경영상태비율만으로 점수 미달일 때, 감점업체 신용등급이 유리하면 대체 후 재판정
     if(!lh점수적격){
       var _rescueLH=rescue.try();
       if(_rescueLH){
         var lh신인도2=Math.max(-3,Math.min(1.5,_rescueLH.순신인도));
         var lh총점2=lh시공경험+lh경영상태+lh신인도2+lh하도급+lh자재인력+lh가격;
-        if(lh총점2>=95){
+        if(PASS95(lh총점2)){
           감점환산=_rescueLH.감점환산;순신인도=_rescueLH.순신인도;lh신인도=lh신인도2;lh총점=lh총점2;lh점수적격=true;
         } else {
           rescue.revert(_rescueLH.applied);
@@ -3429,10 +3443,10 @@ const 적격기준_LH = {
       적격=true;적격사유='적격';
     } else if(lh점수적격){
       적격=true;
-      적격사유='적격 ('+LH부족목록.join('·')+' 부족 · '+lh총점.toFixed(2)+'점)';
+      적격사유='적격 ('+LH부족목록.join('·')+' 부족 · '+FIX2(lh총점)+'점)';
     } else {
       적격=false;
-      적격사유='부적격 ('+lh총점.toFixed(2)+'점 / 95점 미달, '+LH부족목록.join('·')+' 부족)';
+      적격사유='부적격 ('+FIX2(lh총점)+'점 / 95점 미달, '+LH부족목록.join('·')+' 부족)';
     }
     var lh데이터={lh시공경험:lh시공경험,lh실적점수:lh실적점수,lh품질:lh품질,lh경영상태:lh경영상태,lh신인도:lh신인도,lh하도급:lh하도급,lh자재인력:lh자재인력,lh가격:lh가격,lh총점:lh총점,lh경영만점:lh경영만점,LH점수모드:(LH부족목록.length>0&&적격),LH부족목록:LH부족목록};
     return{적격:적격,적격사유:적격사유,감점환산:감점환산,순신인도:순신인도,lh데이터:lh데이터};
@@ -3470,7 +3484,7 @@ const 적격기준_LH = {
     var 가산점=Math.max(0,Math.floor(입찰가격득점-기본가격점수));
     var 가격점수=기본가격점수+가산점;
     var 총점=수행능력점수+가격점수;
-    var 적격=총점>=95;
+    var 적격=PASS95(총점);
     return{지분환산실적:지분환산실적,실적계수:실적계수,실적점수:실적점수,품질득점:품질득점,시공경험점수:시공경험점수,
       합산경영:합산경영,합산신인도:합산신인도,신인도점수:신인도점수,하도급점수:하도급점수,자재점수:자재점수,
       수행능력합:수행능력합,수행능력상한:수행능력상한,수행능력점수:수행능력점수,
@@ -3523,21 +3537,21 @@ const 적격기준_철도공단 = {
     // 예비가격을 알 수 없는 사전 판정 단계에서는 가격점수를 캡값(railScoreTier의 가격cap점수)으로 보수적 고정.
     var rail가격점수=railTier.가격cap점수;
     var rail총점=rail실적점수+rail기술점수+rail경영상태점수+rail신인도점수+rail시공계획점수+rail가격점수;
-    var 적격=rail총점>=95;
+    var 적격=PASS95(rail총점);
     // 부적격일 때, 감점업체 신용등급이 재무비율보다 유리하면 대체 후 재판정 (LH와 동일 패턴)
     if(!적격){
       var _rescueRail=rescue.try();
       if(_rescueRail){
         var rail경영상태점수2=Math.max(0,railTier.경영배점-_rescueRail.감점환산);
         var rail총점2=rail실적점수+rail기술점수+rail경영상태점수2+rail신인도점수+rail시공계획점수+rail가격점수;
-        if(rail총점2>=95){
+        if(PASS95(rail총점2)){
           감점환산=_rescueRail.감점환산;순신인도=_rescueRail.순신인도;rail경영상태점수=rail경영상태점수2;rail총점=rail총점2;적격=true;
         } else {
           rescue.revert(_rescueRail.applied);
         }
       }
     }
-    var 적격사유=적격?'적격 ('+rail총점.toFixed(2)+'점)':'부적격 ('+rail총점.toFixed(2)+'점 / 95점 미달)';
+    var 적격사유=적격?'적격 ('+FIX2(rail총점)+'점)':'부적격 ('+FIX2(rail총점)+'점 / 95점 미달)';
     var railData={rail티어:railTier.tier,rail티어명:railTier.label,rail실적점수:rail실적점수,rail기술점수:rail기술점수,rail기술등급:(rail기술등급정보&&rail기술등급정보.grade)||null,rail경영상태점수:rail경영상태점수,rail신인도점수:rail신인도점수,rail시공계획점수:rail시공계획점수,rail시공계획적용:railTier.시공계획적용,rail가격점수:rail가격점수,rail가격비율:rail가격비율,rail총점:rail총점,rail소방:!!railTier.소방,rail기술면제:!!railTier.기술면제,rail실적계수:rail실적계수,rail실적기준금액:railTier.실적기준금액,rail실적N:railTier.실적N};
     return{적격:적격,적격사유:적격사유,감점환산:감점환산,순신인도:순신인도,railData:railData};
   }
@@ -4050,8 +4064,8 @@ function renderGenericSolo(calc){
     if(s.needPerf)reasons.push('필요실적 '+FMT_NUM(Math.ceil(s.needPerf))+' 초과(부족 '+FMT_NUM(Math.max(0,Math.ceil(s.needPerf-r.합산실적)))+')');
     if(s.needSi&&!s.needMaxShare)reasons.push('시평 '+FMT_NUM(Math.ceil(s.needSi))+' 초과 필요');
     var scoreTxt='-';
-    if(calc.isLH&&r.lh총점!=null)scoreTxt=FLOOR3(r.lh총점).toFixed(2);
-    else if(calc.isRail&&r.rail총점!=null)scoreTxt=r.rail총점.toFixed(2)+(r.rail기술면제?'':' <span style="font-size:10px;color:#6b7280">(기술 '+TRIMDEC(r.기술점수합계||0)+')</span>');
+    if(calc.isLH&&r.lh총점!=null)scoreTxt=FIX2(r.lh총점);
+    else if(calc.isRail&&r.rail총점!=null)scoreTxt=FIX2(r.rail총점)+(r.rail기술면제?'':' <span style="font-size:10px;color:#6b7280">(기술 '+TRIMDEC(r.기술점수합계||0)+')</span>');
     var verdict=s.ok?'<span class="badge b-ok">통과</span>':'<span class="badge b-bad">미달</span>';
     var maxShare=Number(row.최대지분율_pct)||0;
     return '<tr>'+
@@ -6399,9 +6413,9 @@ function getEligibilityChecklist(b, c, damLabel, forceScoreInfo, lhGapInfo) {
   var 공종=b.공종||'전기';
   if(공종!=='전기')lines.push(displayGongjong(공종));
   // 2026-08-28: LH 1순위(실적/시평/순신인도) 미충족으로 2순위 점수판정(95점제)이 적용된 경우 — 최종 적격여부와 점수를 마지막 줄에 명시
-  if(lhGapInfo&&lhGapInfo.총점!=null)lines.push((lhGapInfo.적격?'적격':'부적격')+'95점 ('+lhGapInfo.총점.toFixed(2)+'점)');
+  if(lhGapInfo&&lhGapInfo.총점!=null)lines.push((lhGapInfo.적격?'적격':'부적격')+'95점 ('+FIX2(lhGapInfo.총점)+'점)');
   // 2026-08-06: LH 강제할당 적용 시 — 지분율 합 100% 요건을 명목상 대체한 근거로 실제 점수계산 결과를 명시
-  if(forceScoreInfo&&forceScoreInfo.총점!=null)lines.push('점수계산 '+forceScoreInfo.총점.toFixed(2)+'('+(forceScoreInfo.적격?'적격':'부적격')+')');
+  if(forceScoreInfo&&forceScoreInfo.총점!=null)lines.push('점수계산 '+FIX2(forceScoreInfo.총점)+'('+(forceScoreInfo.적격?'적격':'부적격')+')');
   return '- 적격 -\n'+lines.map(function(l,i){return (i+1)+'. '+l;}).join('\n');
 }
 
@@ -7084,7 +7098,7 @@ function dbGamHTML(c,공종override){
     if(credit&&credit.deduction<dv){
       var exStr=credit.expiry?(' 유효:'+credit.expiry.toISOString().slice(0,10)):'';
       var _cc1=credit.deduction===0?'#2563eb':'#dc2626';
-      return '<span title="신용평가 '+credit.grade+exStr+': 경영상태 '+credit.score.toFixed(2)+'pt, 감점 '+TRIM3(credit.deduction)+' (DB감점 '+dv+'보다 유리)" style="color:'+_cc1+';font-weight:700;font-size:11px">'+credit.grade+'</span>';
+      return '<span title="신용평가 '+credit.grade+exStr+': 경영상태 '+FIX2(credit.score)+'pt, 감점 '+TRIM3(credit.deduction)+' (DB감점 '+dv+'보다 유리)" style="color:'+_cc1+';font-weight:700;font-size:11px">'+credit.grade+'</span>';
     }
     return dv>0?'<span style="color:#dc2626">-'+dv+'</span>':'<span style="color:#d1d5db">-</span>';
   }
@@ -7104,7 +7118,7 @@ function dbGamHTML(c,공종override){
   // 신용평가 비교 (별표7A 기준으로 비교)
   if(credit&&credit.deduction<=dv7){
     var exStr2=credit.expiry?(' 유효:'+credit.expiry.toISOString().slice(0,10)):'';
-    var tipC='신용평가 '+credit.grade+exStr2+': 경영상태 '+credit.score.toFixed(2)+'pt, 감점 '+TRIM3(credit.deduction)+' (재무비율 7A감점: '+dv7+')';
+    var tipC='신용평가 '+credit.grade+exStr2+': 경영상태 '+FIX2(credit.score)+'pt, 감점 '+TRIM3(credit.deduction)+' (재무비율 7A감점: '+dv7+')';
     var _cc2=credit.deduction===0?'#2563eb':'#dc2626';
     return '<span title="'+tipC+'" style="color:'+_cc2+';font-weight:700;font-size:11px">'+credit.grade+'</span>';
   }
@@ -10227,7 +10241,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
       }
       var _fr=forceMap[r.ROW.indexOf(row)];
       if(_fr){
-        var _scoreStr=(r.lh원점수&&r.lh원점수.총점!=null)?'/'+r.lh원점수.총점.toFixed(2)+'점':'';
+        var _scoreStr=(r.lh원점수&&r.lh원점수.총점!=null)?'/'+FIX2(r.lh원점수.총점)+'점':'';
         return nm+' '+TRIMDEC(_fr.declaredPct)+'['+TRIMDEC(_fr.actualPct)+_scoreStr+']';
       }
       // 2026-08-14: 복합(전기+통신)/복합(전기+소방)의 통신/소방 슬롯은 접두사·지분율%을 표시하지 않고
@@ -10270,7 +10284,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
         if(k==='순신인도')return '순신인도'+TRIM3(r.순신인도);
         return k;
       });
-      line+=' ['+_lhGapParts.join(' · ')+' / '+r.lh총점.toFixed(2)+'점]';
+      line+=' ['+_lhGapParts.join(' · ')+' / '+FIX2(r.lh총점)+'점]';
     }
     // 조합별 사정률(D7)이 공고 기본 사정률과 다르면(개별 override) — 그 값으로 "N% 미만 투찰" 안내를 병기
     if(combo.사정률D7!=null&&Math.abs(combo.사정률D7-c.D7)>1e-9){
@@ -10867,7 +10881,7 @@ function exportResultXlsx(){ return withLegacyDBIfNeeded(function(){
     aoa.push(['유형','업체명','신인도','감점','5년실적','시평액','최대지분율(%)','지분율(%)','지분환산실적','지분환산시평','신인도가점','감점가점','경영상태점수','별표']);
     r.ROW.forEach(function(row){
       if(!(row.업체명||'').trim())return;
-      var econSc=row.econ?row.econ.score.toFixed(2):'';
+      var econSc=row.econ?FIX2(row.econ.score):'';
       var econType=row.econ?row.econ.type:'';
       aoa.push([row.grp||'',row.업체명,Number(FMT_REP(row.신인도||0)),Number(FMT_REP(row.감점||0)),row.실적||0,row.시평액||0,row.최대지분율_pct||0,row.지분율||0,Math.round(row.지분환산실적),Math.round(row.지분환산시평),Number(FMT_REP(row.신인도가점)),Number(FMT_REP(row.감점가점)),econSc,econType]);
     });
@@ -11353,7 +11367,7 @@ function renderEconCell(r){
   return '<td'+_memoAttr+' style="font-size:10.5px;line-height:1.6;vertical-align:middle;padding:4px 6px">'+
     '부채 <b style="color:'+econGradeColor(econ.부채.g)+'">'+부채ratio+'%</b>'+gradeTag(econ.부채.g)+'<br>'+
     '유동 <b style="color:'+econGradeColor(econ.유동.g)+'">'+유동ratio+'%</b>'+gradeTag(econ.유동.g)+'<br>'+
-    '<span style="color:#6b7280;font-size:9px">'+(econ.영업?'영업 '+영업Str+' · ':'')+econ.score.toFixed(2)+'pt '+별표표시+'</span>'+
+    '<span style="color:#6b7280;font-size:9px">'+(econ.영업?'영업 '+영업Str+' · ':'')+FIX2(econ.score)+'pt '+별표표시+'</span>'+
     '</td>';
 }
 
@@ -11442,18 +11456,18 @@ function comboCalcFor(combo,globalCalc){
 function buildScoreFootHtml(calc,result){
   var html='';
   if(calc.isLH&&result.lh총점!=null){
-    html+='<div class="item" style="grid-column:1/-1"><span class="k">LH 점수 상세</span><span class="v" style="font-size:11px">시공경험 '+FLOOR3(result.lh시공경험).toFixed(2)+'pt (실적 '+FLOOR3(result.lh실적점수||0).toFixed(2)+'+품질 '+FLOOR3(result.lh품질||0).toFixed(2)+') | 경영 '+FLOOR3(result.lh경영상태).toFixed(2)+'pt'+(result.lh경영만점?' (만점)':'')+' | 신인도 '+(result.lh신인도>=0?'+':'')+TRIM3(result.lh신인도)+'pt'+((result.lh하도급+result.lh자재인력)>0?' | 고정 '+(result.lh하도급+result.lh자재인력)+'pt':'')+' | 가격 '+FLOOR3(result.lh가격).toFixed(2)+'pt = <b>'+FLOOR3(result.lh총점).toFixed(2)+'pt</b></span></div>';
+    html+='<div class="item" style="grid-column:1/-1"><span class="k">LH 점수 상세</span><span class="v" style="font-size:11px">시공경험 '+FIX2(result.lh시공경험)+'pt (실적 '+FIX2(result.lh실적점수||0)+'+품질 '+FIX2(result.lh품질||0)+') | 경영 '+FIX2(result.lh경영상태)+'pt'+(result.lh경영만점?' (만점)':'')+' | 신인도 '+(result.lh신인도>=0?'+':'')+TRIM3(result.lh신인도)+'pt'+((result.lh하도급+result.lh자재인력)>0?' | 고정 '+(result.lh하도급+result.lh자재인력)+'pt':'')+' | 가격 '+FIX2(result.lh가격)+'pt = <b>'+FIX2(result.lh총점)+'pt</b></span></div>';
   }
   if(calc.isRail&&result.rail총점!=null){
     var _rtScore=result.기술점수합계||0;
     html+='<div class="item" style="grid-column:1/-1"><span class="k">철도 점수 상세 ('+esc(result.rail티어명||'')+')</span><span class="v" style="font-size:11px">'+
       (result.rail소방
-        ?('실적 '+result.rail실적점수.toFixed(2)+'pt(계수 '+Number(result.rail실적계수||0).toFixed(2)+' = 합산실적/'+FMT_NUM(Math.round(result.rail실적기준금액||0))+') | 기술 평가제외')
-        :('실적 '+result.rail실적점수.toFixed(2)+'pt | 기술 '+result.rail기술점수.toFixed(1)+'pt'+(result.rail기술면제?'(기술자 요구 없음·만점)':result.rail기술등급?'('+result.rail기술등급+'등급, 합산 '+_rtScore.toFixed(3)+')':'(합산 '+_rtScore.toFixed(3)+', 미달)')))+' | 경영 '+result.rail경영상태점수.toFixed(2)+'pt | 신인도 '+(result.rail신인도점수>=0?'+':'')+TRIM3(result.rail신인도점수)+'pt | 시공계획 '+(result.rail시공계획적용===false?'평가제외':result.rail시공계획점수.toFixed(1)+'pt(만점고정)')+' | 가격 '+result.rail가격점수.toFixed(2)+'pt(보수적 고정'+(result.rail가격비율!=null?', 참고비율 '+(result.rail가격비율*100).toFixed(2)+'%':'')+')'+' = <b>'+result.rail총점.toFixed(2)+'pt</b> / 95pt'+
+        ?('실적 '+FIX2(result.rail실적점수)+'pt(계수 '+Number(result.rail실적계수||0).toFixed(2)+' = 합산실적/'+FMT_NUM(Math.round(result.rail실적기준금액||0))+') | 기술 평가제외')
+        :('실적 '+FIX2(result.rail실적점수)+'pt | 기술 '+result.rail기술점수.toFixed(1)+'pt'+(result.rail기술면제?'(기술자 요구 없음·만점)':result.rail기술등급?'('+result.rail기술등급+'등급, 합산 '+FIX3(_rtScore)+')':'(합산 '+FIX3(_rtScore)+', 미달)')))+' | 경영 '+FIX2(result.rail경영상태점수)+'pt | 신인도 '+(result.rail신인도점수>=0?'+':'')+TRIM3(result.rail신인도점수)+'pt | 시공계획 '+(result.rail시공계획적용===false?'평가제외':result.rail시공계획점수.toFixed(1)+'pt(만점고정)')+' | 가격 '+FIX2(result.rail가격점수)+'pt(보수적 고정'+(result.rail가격비율!=null?', 참고비율 '+(result.rail가격비율*100).toFixed(2)+'%':'')+')'+' = <b>'+FIX2(result.rail총점)+'pt</b> / 95pt'+
       '</span></div>';
   } else if(calc.isRail&&!railScoreTier(calc.E5)){
     var _rtScore2=result.기술점수합계||0;
-    html+='<div class="item" style="grid-column:1/-1"><span class="k">기술점수 (참고)</span><span class="v" style="font-size:11px">Func×지분율 합산 '+_rtScore2.toFixed(3)+'pt <span style="color:#9ca3af">— 추정가격이 3억~100억 구간을 벗어나 별표3 100점 배점제를 적용할 수 없습니다. 실적/시평/신인도 게이트로만 판정됩니다.</span></span></div>';
+    html+='<div class="item" style="grid-column:1/-1"><span class="k">기술점수 (참고)</span><span class="v" style="font-size:11px">Func×지분율 합산 '+FIX3(_rtScore2)+'pt <span style="color:#9ca3af">— 추정가격이 3억~100억 구간을 벗어나 별표3 100점 배점제를 적용할 수 없습니다. 실적/시평/신인도 게이트로만 판정됩니다.</span></span></div>';
   }
   return html;
 }
@@ -14213,7 +14227,7 @@ function getConfirmBlockReasons(ci){ return withLegacyDBIfNeeded(function(){
   if(!r.적격){
     reasons.push('부적격: '+(r.적격사유||'적격기준 미충족'));
   }else if(g.isLH&&r.LH점수모드){
-    reasons.push('LH 1순위 기준 부족('+((r.LH부족목록||[]).join('·')||'-')+') — 95점제 점수판정으로 적격'+(r.lh총점!=null?' ('+Number(r.lh총점).toFixed(2)+'점)':''));
+    reasons.push('LH 1순위 기준 부족('+((r.LH부족목록||[]).join('·')||'-')+') — 95점제 점수판정으로 적격'+(r.lh총점!=null?' ('+FIX2(r.lh총점)+'점)':''));
   }
   // 감점 업체(주공종 슬롯만 — 한전 외 기관은 분담/소방/통신 슬롯이 적격판정 대상 아님)
   var dedRows=r.ROW.filter(function(s){
@@ -14633,17 +14647,17 @@ function showLHComboPop(ci) {
       sec('▸ 시공경험 (만점 15점)','#065f46')+
       row('필요실적',FN(필요실적),'기초금액×'+lhMult+(전기비율<1?' ×'+Math.round(전기비율*100)+'%':''))+
       row('지분환산실적합산',FN(r.지분환산실적))+
-      row('실적계수',r.실적계수.toFixed(4),'→ '+r.실적점수.toFixed(3)+'pt')+
+      row('실적계수',r.실적계수.toFixed(4),'→ '+FIX3(r.실적점수)+'pt')+
       row('품질 가중합산',품질가중합.toFixed(3),'→ '+r.품질득점+'pt',true)+
-      row('시공경험 득점',r.시공경험점수.toFixed(3)+' pt',undefined,true)+
+      row('시공경험 득점',FIX3(r.시공경험점수)+' pt',undefined,true)+
       sec('▸ 경영상태 (만점 15점)','#1d4ed8')+
-      row('경영상태',r.합산경영.toFixed(3)+' pt','만점 처리',true)+
+      row('경영상태',FIX3(r.합산경영)+' pt','만점 처리',true)+
       sec('▸ 신인도 (+1.5~-3.0점)','#92400e')+
       row('합산순신인도',TRIM3(r.합산신인도))+
       row('신인도 득점',(r.신인도점수>=0?'+':'')+TRIM3(r.신인도점수)+' pt',undefined,true)+
       (is50억?(sec('▸ 하도급·자재 (각 만점 10점)','#374151')+row('하도급+자재','20 pt','만점',true)):'')+
       sec('▸ 수행능력 (상한 '+r.수행능력상한+'pt)','#374151')+
-      row('수행능력 합계',r.수행능력합.toFixed(3)+' pt',undefined,true)
+      row('수행능력 합계',FIX3(r.수행능력합)+' pt',undefined,true)
     +'</table></div>'+
     '<div style="flex:1;min-width:250px"><table style="width:100%;border-collapse:collapse">'+
       sec('▸ 입찰가격 (상한 '+(is50억?50:70)+'pt)','#374151')+
@@ -14651,15 +14665,15 @@ function showLHComboPop(ci) {
       row('투찰금액',FN(투찰금액)+(하한가?' ★하한가':''))+
       row('비율(D48)',r.ratio_r.toFixed(4),'(투찰-A)÷(예정-A)')+
       row('편차(C51)',r.C51.toFixed(4),'|0.9-비율|×100')+
-      row('가격득점(C53)',r.입찰가격득점.toFixed(3)+'pt',r.mBase+'-'+r.mFactor+'×'+r.C51.toFixed(4))+
+      row('가격득점(C53)',FIX3(r.입찰가격득점)+'pt',r.mBase+'-'+r.mFactor+'×'+r.C51.toFixed(4))+
       row('기본가격점수',r.기본가격점수+' pt')+
       row('가산점(H25)',r.가산점+' pt','FLOOR(득점-기본)')+
       row('가격점수',r.가격점수+' pt',undefined,true)+
     '</table></div></div>'+
     '<div style="margin-top:12px;padding:12px 16px;background:'+bg+';border:2px solid '+bc+';border-radius:8px;text-align:center">'+
-      '<div style="font-size:12px;color:'+tc+';margin-bottom:2px">수행능력 '+r.수행능력점수.toFixed(3)+'pt + 가격 '+r.가격점수+'pt</div>'+
-      '<div style="font-size:26px;font-weight:800;color:'+tc+'">총점 '+r.총점.toFixed(2)+'점</div>'+
-      '<div style="font-size:15px;font-weight:700;color:'+tc+';margin-top:2px">'+(r.적격?'✅ 적격 (95점 이상)':'❌ 부적격 (95점 미달, '+(r.총점-95).toFixed(2)+'점)')+
+      '<div style="font-size:12px;color:'+tc+';margin-bottom:2px">수행능력 '+FIX3(r.수행능력점수)+'pt + 가격 '+r.가격점수+'pt</div>'+
+      '<div style="font-size:26px;font-weight:800;color:'+tc+'">총점 '+FIX2(r.총점)+'점</div>'+
+      '<div style="font-size:15px;font-weight:700;color:'+tc+';margin-top:2px">'+(r.적격?'✅ 적격 (95점 이상)':'❌ 부적격 (95점 미달, '+FIX2(r.총점-95)+'점)')+
       (r.수행능력점수>=r.수행능력상한?' ⚠ 수행능력 만점':'')+'</div>'+
     '</div>';
 
