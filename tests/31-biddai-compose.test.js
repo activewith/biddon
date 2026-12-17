@@ -31,7 +31,7 @@ test('자동구성: 상대가 부족하면 적격 조합 수 최대까지만, �
   ev(`state.db=state.db.filter(function(c){return c.업체명!=='실B'&&c.업체명!=='실C';});`);
   const o = JSON.parse(ev(`JSON.stringify(biddaiCompose())`));
   assert.equal(o.combos.length, 2);
-  assert.deepEqual(o.unRegions, ['지역2']);
+  assert.deepEqual(o.unRegions, ['지역2(a)']);
 });
 test('자동구성: 지역의무지분 없거나 복합·한전이면 건너뜀', () => {
   setup(); ev(`state.bid.지역의무지분=null;`);
@@ -63,4 +63,46 @@ test('상단 버튼: 자동구성 토글', () => {
   assert.equal(ev(`biddaiComposeOn()`), true);
   assert.match(w.document.getElementById('btn-nav-agent').innerHTML, /on/);
   ev(`biddaiToggle();`);
+});
+
+test('b영역: 혼자 의무지분 못 채우는 지역사 2곳 + 상대 1곳 (구성업체수 3)', () => {
+  setup();
+  const e7 = ev(`calcBid().E7`);
+  ev(`state.bid.구성업체수=3;state.db=state.db.filter(function(c){return !/^지역/.test(c.업체명);});`);
+  ev(`state.db.push(${JSON.stringify(co({업체명:'작은1',시평액:0}))},${JSON.stringify(co({업체명:'작은2',시평액:0}))});`);
+  ev(`state.db.forEach(function(c){if(/^작은/.test(c.업체명))c.시평액=${e7}*0.25;});`);
+  const o = JSON.parse(ev(`JSON.stringify(biddaiCompose())`));
+  assert.equal(o.nB, 2);
+  const b = o.combos.find(c => c.area === 'b');
+  assert.ok(b, 'b 조합 생성');
+  assert.deepEqual([b.region, b.region2].sort(), ['작은1','작은2']);
+  assert.ok(b.rs + b.rs2 >= 40 && b.rs <= 25 && b.rs2 <= 25);
+  assert.equal(Math.round(b.rs + b.rs2 + b.ps), 100);
+  assert.equal(ev(`biddaiJudgeRow(${JSON.stringify(b)}).적격`), true);
+  ev(`state.bid.구성업체수=2;`);
+  const o2 = JSON.parse(ev(`JSON.stringify(biddaiCompose())`));
+  assert.equal(o2.pairOff, true);
+  assert.equal(o2.combos.filter(c => c.area === 'b').length, 0);
+});
+test('c영역: 감점 지역사는 a 다음 순서, 적격(신인도 보완 포함) 조합만 제안', () => {
+  setup();
+  ev(`state.db.push(${JSON.stringify(co({업체명:'감점사',부채비율:900,유동비율:20}))});`);
+  const o = JSON.parse(ev(`JSON.stringify(biddaiCompose())`));
+  assert.equal(o.nC, 1);
+  o.combos.forEach(c => assert.equal(ev(`biddaiJudgeRow(${JSON.stringify(c)}).적격`), true));
+  const areas = o.combos.map(c => c.area);
+  assert.deepEqual(areas, areas.slice().sort());     // a → b → c 순서
+});
+
+test('c영역: 신인도 보완 가능하면 지역사 지분을 낮춰 조합, 불가능하면 제외', () => {
+  setup();
+  ev(`state.db=${JSON.stringify([co({업체명:'감점사',부채비율:110,유동비율:110}), co({업체명:'실A',지역:'서울',is실적:true,실적5:20000000000,일자리가점:3})])};`);
+  let o = JSON.parse(ev(`JSON.stringify(biddaiCompose())`));
+  assert.equal(o.combos.length, 1);
+  assert.equal(o.combos[0].area, 'c');
+  assert.ok(o.combos[0].rs < 65);
+  ev(`state.db[0].부채비율=900;state.db[0].유동비율=20;`);
+  o = JSON.parse(ev(`JSON.stringify(biddaiCompose())`));
+  assert.equal(o.combos.length, 0);
+  assert.deepEqual(o.unRegions, ['감점사(c)']);
 });
