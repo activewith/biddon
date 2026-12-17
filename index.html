@@ -2733,7 +2733,7 @@ function renderRailTechCard(entry){
         '<div class="search-drop" data-rtndrop="'+id+'"></div></div>'+
       '<input type="text" class="railtech-memo" data-rtid="'+id+'" value="'+esc(entry.참고||'')+'" placeholder="참고사항" style="flex:1;min-width:140px;font-size:11px;color:#6b7280;padding:4px 6px;border:1px solid var(--border);border-radius:4px">'+
       '<button type="button" class="btn btn-sm railtech-xlsx" data-rtxlsx="'+id+'" style="background:#fff;color:#dc2626;border:1px solid #dc2626;padding:2px 8px" title="이 업체를 xlsx로 저장 (체크된 인원만 포함)">xlsx저장</button>'+
-      '<span class="small" style="color:#9ca3af;white-space:nowrap" data-rtmeta="'+id+'">'+(entry.수정일?('최종수정 '+railTechFmtDate(entry.수정일)):'')+'</span>'+
+      '<span class="small" style="color:#9ca3af;white-space:nowrap" data-rtmeta="'+id+'">'+railTechMetaHtml(entry)+'</span>'+
       '<span class="small" data-rtcount="'+id+'" title="체크된 인원/전체 인원 (체크 해제된 인원은 점수 계산에서만 제외되고 목록에는 유지됩니다)">인원 '+checkedN+'/'+totalN+'명</span>'+
       '<span style="font-weight:700;color:#0369a1;font-size:13px" data-rttotal="'+id+'">총합산점수 '+FIX3(total)+'</span>'+
       '<button type="button" class="btn btn-sm btn-bad railtech-delcompany" data-rtid="'+id+'">업체 삭제</button>'+
@@ -2810,11 +2810,37 @@ function railTechFmtDate(iso){
   var pad=function(n){return(n<10?'0':'')+n;};
   return d.getFullYear()+'-'+pad(d.getMonth()+1)+'-'+pad(d.getDate())+' '+pad(d.getHours())+':'+pad(d.getMinutes());
 }
+// 2026-12-17: 최종수정일 2개월(달력 기준) 경과 판정 — 경력 인원 변동 확인용
+var RAIL_TECH_STALE_MONTHS=2;
+function railTechStaleSince(iso){ // 기준일(iso)로부터 2개월이 지났으면 true
+  if(!iso)return false;
+  var d=new Date(iso);if(isNaN(d.getTime()))return false;
+  var lim=new Date(d.getFullYear(),d.getMonth()+RAIL_TECH_STALE_MONTHS,d.getDate(),d.getHours(),d.getMinutes());
+  return new Date()>=lim;
+}
+function railTechIsStale(entry){return !!(entry&&entry.수정일&&railTechStaleSince(entry.수정일));}
+// 알림 대상: 최종수정 2개월 경과 + (알림창 [확인] 후 다시 2개월 경과). 업체명 없는 빈 카드 제외
+function getRailTechStaleAlerts(){
+  var out=[];
+  try{
+    (state.railTechDB||[]).forEach(function(e){
+      if(!e||!String(e.업체명||'').trim()||!railTechIsStale(e))return;
+      if(e.경과확인일&&!railTechStaleSince(e.경과확인일))return;
+      out.push({id:e.id,업체명:e.업체명,수정일:e.수정일});
+    });
+  }catch(err){}
+  return out;
+}
+function railTechMetaHtml(entry){
+  if(!entry||!entry.수정일)return'';
+  var t='최종수정 '+railTechFmtDate(entry.수정일);
+  return railTechIsStale(entry)?'<span style="color:#dc2626;font-weight:700" title="최종수정 후 2개월 이상 경과 — 인원 변동을 확인하세요">'+esc(t)+' (2개월 경과)</span>':esc(t);
+}
 function refreshRailTechMeta(rid){
   var entry=(state.railTechDB||[]).find(function(x){return x.id===rid;});
   if(!entry)return;
   var el=document.querySelector('[data-rtmeta="'+rid+'"]');
-  if(el)el.textContent=entry.수정일?('최종수정 '+railTechFmtDate(entry.수정일)):'';
+  if(el)el.innerHTML=railTechMetaHtml(entry);
 }
 // 체크박스(포함) 토글 시 카드 헤더의 "인원 n/m명" 표시와 표 헤더(번호 옆, 예: "6/8")를 함께 갱신
 function refreshRailTechCount(rid){
@@ -2862,6 +2888,15 @@ function _buildRailTechSheet(wb,entry,sheetName){
   ws.mergeCells(1,1,1,11);
   var t=ws.getCell(1,1);t.value='철도 기술능력 평가';t.font={bold:true,size:14};t.alignment={horizontal:'center',vertical:'middle'};
   ws.getRow(1).height=21;
+  // 2행 오른쪽(H~K) 최종수정일 — 2026-12-17. 2개월 경과 시 빨간색 + "(2개월 경과)"
+  ws.mergeCells(2,8,2,11);
+  var md=ws.getCell(2,8);
+  if(entry&&entry.수정일){
+    var stale=railTechIsStale(entry);
+    md.value='최종수정 '+railTechFmtDate(entry.수정일)+(stale?' (2개월 경과)':'');
+    md.font=stale?{bold:true,size:10,color:{argb:'FFDC2626'}}:{size:10,color:{argb:'FF595959'}};
+  }else{md.value='최종수정 -';md.font={size:10,color:{argb:'FF595959'}};}
+  md.alignment={horizontal:'right',vertical:'middle'};
   // 3행 업체명
   ws.mergeCells(3,1,3,11);
   var cn=ws.getCell(3,1);cn.value=entry.업체명||'(업체명 미입력)';cn.font={bold:true,size:12};
@@ -5688,8 +5723,9 @@ function showExpiryAlertModal(){
   var baseList=getBaseAmountAlerts();
   var calcList=getCalcAlarmAlerts();
   var checkList=getBidCheckAlerts();
+  var rtList=getRailTechStaleAlerts();
   var root=MODAL_ROOT;
-  if(!list.length&&!bidList.length&&!baseList.length&&!calcList.length&&!checkList.length){
+  if(!list.length&&!bidList.length&&!baseList.length&&!calcList.length&&!checkList.length&&!rtList.length){
     root.innerHTML='<div class="modal-back"><div class="modal" style="min-width:360px">'+
       '<h3>⚠ 만료임박 확인 알림</h3><p style="color:var(--muted);font-size:13px">신용평가(7일 이내)·안전보건(1개월 이내) 만료 예정, 일자리 B조건 연1회 재확인, 업체·공고 메모 알람 도달, 기초금액/A값 미입력 임박, 투찰금액 산출 알림 항목이 없습니다.</p>'+
       '<div style="text-align:right;margin-top:12px"><button class="btn btn-ghost" id="m-cancel">닫기</button></div>'+
@@ -5743,6 +5779,11 @@ function showExpiryAlertModal(){
            '<td style="padding:5px 8px;font-weight:600;color:#0369a1;cursor:pointer;text-decoration:underline" data-scrgo="'+item.screenIndex+'" title="이 공고 화면으로 이동">'+esc(item.공고명)+(item.공고번호?' <span style="color:#475569;font-weight:500">'+esc(item.공고번호)+'</span>':'')+'</td>'+
            '<td style="padding:5px 8px;font-size:12px"><span class="bid-check-copy" data-copy="'+esc(copyTxt)+'" style="color:#b45309;font-weight:700;cursor:pointer;text-decoration:underline dotted" title="클릭하면 복사: '+esc(copyTxt)+'">투찰여부 확인부탁드립니다.</span> <span style="color:#b45309">— 대표사(실적): '+esc(item.reps.join(', '))+'</span> <span style="color:#6b7280">('+when+' · 마감 '+esc(item.마감표시||item.협정마감일)+')</span></td></tr>';
   }).join('');
+  var rtRows=rtList.map(function(item){
+    return '<tr><td style="padding:5px 8px;text-align:center"><button type="button" class="rt-stale-ok" data-rtid="'+esc(item.id)+'" style="font-size:11px;padding:2px 8px;background:#f3f4f6;border:1px solid #d1d5db;border-radius:4px;cursor:pointer" title="변동 없음 확인 — 2개월 뒤 다시 알림(최종수정일은 그대로)">확인</button></td>'+
+           '<td style="padding:5px 8px;font-weight:600;color:#0369a1;cursor:pointer;text-decoration:underline" data-rtgo="1" title="철도기술점수 화면으로 이동">'+esc(item.업체명)+'</td>'+
+           '<td style="padding:5px 8px;font-size:12px"><span style="color:#b45309;font-weight:700">최종수정 '+esc(railTechFmtDate(item.수정일))+' — 2개월 이상 경과</span> <span style="color:#6b7280">(경력기술자 인원 변동 확인)</span></td></tr>';
+  }).join('');
   // 2026-09-21: 알림창 가로폭 +30%(48vw→62vw, 최대 560px→728px) — 상세/최종수정 컬럼이 잘려 가로 스크롤이 생기던 문제 완화
   root.innerHTML='<div class="modal-back"><div class="modal" style="width:62vw;min-width:340px;max-width:728px">'+
     '<h3 style="color:#dc2626">⚠ 만료임박 확인 알림</h3>'+
@@ -5771,11 +5812,27 @@ function showExpiryAlertModal(){
       '<p style="font-size:12px;color:var(--muted);margin-bottom:8px">[투찰확인]을 체크한 공고 중 '+esc(getBidCheckTargetLabel())+'(업체DB 분류, 설정>알림설정>투찰알람 알람 대상)가 대표사인 조합이 있는 공고입니다 · 협정마감일 16:00부터 [확인]을 누를 때까지 10분마다 알림(다음날 09:20~10:00 재알림, 10:00에 종료) · 노란 문구를 누르면 "공고명 공고번호"(1줄) + "투찰여부 확인부탁드립니다."(2줄)가 복사됩니다 · [확인]을 누르면 알림이 끝나고 마감일 지난 탭은 다음 정리 때 자동삭제됩니다</p>'+
       '<table class="exp-alert-tbl" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="padding:5px 8px;width:50px">확인</th><th class="l" style="padding:5px 8px;width:40%">공고명</th><th class="l" style="padding:5px 8px">상세</th></tr></thead><tbody>'+checkRows+'</tbody></table>'
     ):'')+
+    (rtList.length?(
+      '<div style="font-weight:700;font-size:13px;color:#1e293b;margin:14px 0 4px">🚆 철도기술점수 최종수정 2개월 경과 ('+rtList.length+'건)</div>'+
+      '<p style="font-size:12px;color:var(--muted);margin-bottom:8px">철도기술점수 업체의 인원 자료가 2개월 이상 수정되지 않았습니다 · 자료를 수정하면 자동으로 빠집니다 · 변동이 없으면 [확인]을 누르세요(2개월 뒤 다시 알림, 최종수정일은 바뀌지 않음) · 업체명을 누르면 철도기술점수 화면으로 이동</p>'+
+      '<table class="exp-alert-tbl" style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="padding:5px 8px;width:50px">확인</th><th class="l" style="padding:5px 8px;width:40%">업체명</th><th class="l" style="padding:5px 8px">상세</th></tr></thead><tbody>'+rtRows+'</tbody></table>'
+    ):'')+
     '<div style="text-align:right;margin-top:12px"><button class="btn btn-ghost" id="m-cancel">닫기</button></div>'+
     '</div></div>';
   $('#m-cancel').onclick=function(){root.innerHTML='';};
   root.querySelectorAll('.bid-check-copy').forEach(function(el){
     el.onclick=function(){copyToClipboard(this.dataset.copy||'','복사됨 — 붙여넣기(Ctrl+V) 하세요');};
+  });
+  root.querySelectorAll('.rt-stale-ok').forEach(function(btn){
+    btn.onclick=function(){
+      var rid=this.dataset.rtid;
+      var e=(state.railTechDB||[]).find(function(x){return x.id===rid;});
+      if(e){e.경과확인일=new Date().toISOString();save();}
+      showExpiryAlertModal();
+    };
+  });
+  root.querySelectorAll('[data-rtgo]').forEach(function(el){
+    el.onclick=function(){root.innerHTML='';var b=document.querySelector('button[data-tab="railtech"]');if(b)b.click();};
   });
   root.querySelectorAll('.bid-check-ok').forEach(function(btn){
     btn.onclick=function(){
@@ -6044,7 +6101,8 @@ function checkExpiryAlertsOnBoot(){
     var hasBaseAlert=getBaseAmountAlerts().length>0;
     var hasCalcAlert=getCalcAlarmAlerts().length>0;
     var hasCheckAlert=getBidCheckAlerts().length>0;
-    if(hasAlert||hasBidAlert||hasBaseAlert||hasCalcAlert||hasCheckAlert)showExpiryAlertModal();
+    var hasRtAlert=getRailTechStaleAlerts().length>0;
+    if(hasAlert||hasBidAlert||hasBaseAlert||hasCalcAlert||hasCheckAlert||hasRtAlert)showExpiryAlertModal();
   }catch(e){}
 }
 // 2026-08-20: 메모 알람 — 부팅 시점에 이미 도달한 알람은 checkExpiryAlertsOnBoot()가 다른 만료 항목과
