@@ -88,10 +88,13 @@ test('에이전트: 자동 활성화 기본값은 꺼짐, 부팅 시 켜지지 �
   assert.equal(ev(`AGENT_RT.active`), false);
   assert.match(w.document.getElementById('btn-nav-agent').textContent, /^BiddAIoff$/);
 });
-test('에이전트: 자동 활성화 켜면 부팅 시 활성, 버튼으로 끄기', () => {
-  ev(`state.settings.agent.autoStart=true;initAgentOnBoot();`);
+test('에이전트: 자동 활성화 켜면 부팅 시 활성, 설정에서 끄기 — 상단 버튼은 자동구성 토글(2026-12-17)', () => {
+  ev(`state.settings.agent.autoStart=true;state.settings.biddaiCompose=false;initAgentOnBoot();`);
   assert.equal(ev(`AGENT_RT.active`), true);
   w.document.getElementById('btn-nav-agent').click();
+  assert.equal(ev(`AGENT_RT.active`), true);       // 상단 버튼은 수집 에이전트를 건드리지 않음
+  assert.equal(ev(`biddaiComposeOn()`), true);
+  ev(`agentSetActive(false,{silent:true});state.settings.biddaiCompose=false;`);
   assert.equal(ev(`AGENT_RT.active`), false);
   ev(`state.settings.agent.autoStart=false;`);
 });
