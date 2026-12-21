@@ -559,7 +559,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
 
     <div class="panel">
       <h2>2. 조합 (기본 2개 · 필요 시 추가, 슬롯은 최대 5)
-        <span id="combo-summary" style="font-size:11px;color:#6b7280;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;flex:0 1 auto"></span>
+        <span id="combo-summary" style="font-size:11px;color:#6b7280;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;flex:0 1 auto"></span>
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto;color:#b45309;font-weight:700" title="체크 후 조합결과TXT를 누르면 내 구성과 자사 최적 조합 제안을 좌우로 비교합니다(우선순위·허용폭은 설정 > 조합 > 자사 최적 조합 제안)">
           <input type="checkbox" id="chk-자사최적제안">자사최적제안
         </label>
@@ -6359,15 +6359,19 @@ function 주공정요약(v){
     return d.map(function(x){var a=x.split(/\s*[.\-]\s*/);return Number(a[1])+'/'+Number(a[2]);}).join('~');
   }).join(',');
 }
-// 자격·조건 성격의 개별항목 — 가공송전자격과 같은 맨 끝 위치에 붙인다.
-function 개별항목요약(b){
+// 한줄요약 2번째 줄 — 1번째 줄에 이미 나오는 항목(시평제한·배수·지분율기준·가공송전/구성원 자격)은 넣지 않는다.
+function 개별항목요약(b,c){
   var out=[];
+  var eok=function(v){return (Math.ceil(Number(v)/10000000)/10).toFixed(1)+'억';};
+  if(c.분담시평>0)out.push('분담시평'+eok(c.분담시평));
+  if(b.적격기준==='LH'&&Number(b.lh순공사원가)>0)out.push('순공사원가'+eok(b.lh순공사원가));
+  if(b.적격기준==='철도공단'&&typeof b.기술자요구==='string'&&요약문자(b.기술자요구))out.push('기술자('+요약문자(b.기술자요구)+')');
   if(b.적격기준==='한전'){
     if(b.한전변전가점)out.push('변전전기원');
     if(b.한전케이블)out.push('전력케이블(Plug-in)');
     if(b.한전기자재)out.push('변전기자재');
     if(b.한전전문자격){var _spec=kepcoSpecLabel(b.한전전문자격);if(_spec)out.push(_spec);}
-    if(Number(b.한전사정가격)>0)out.push('사정가격'+(Math.ceil(Number(b.한전사정가격)/10000000)/10).toFixed(1)+'억');
+    if(Number(b.한전사정가격)>0)out.push('사정가격'+eok(b.한전사정가격));
   }
   if(b.주공정예정기간)out.push('주공정'+주공정요약(b.주공정예정기간));
   return out;
@@ -6416,16 +6420,13 @@ function getOneLineSummary(b, c, hideLHNote) {
   parts.push(기준,지역);
   if(의무)parts.push(의무);
   if(시평str)parts.push(시평str);
-  if(c.분담시평!=null&&c.분담시평>0)parts.push('분담시평'+(Math.ceil(c.분담시평/10000000)/10).toFixed(1)+'억');
   parts.push(실적str);
   if(b.적격기준==='LH'&&b.lh지분율기준!=null&&Number(b.lh지분율기준)>0){var _지억=Math.ceil(Number(b.lh지분율기준)/10000000)/10;parts.push('지분기준'+_지억.toFixed(1)+'억');}
-  if(b.적격기준==='LH'&&Number(b.lh순공사원가)>0)parts.push('순공사원가'+(Math.ceil(Number(b.lh순공사원가)/10000000)/10).toFixed(1)+'억');
   parts.push(구성str);
   if(b.적격기준==='철도공단'&&railTechRequired(b)&&!railIsFire(b.공종)){
     var _rtSum=railTechGradeTable(c.E5);
     if(_rtSum&&_rtSum.rows&&_rtSum.rows[0])parts.push('기술'+_rtSum.rows[0].min+'점');
   }
-  if(b.적격기준==='철도공단'&&typeof b.기술자요구==='string'&&요약문자(b.기술자요구))parts.push('기술자('+요약문자(b.기술자요구)+')');
 
   var summary=parts.join('/');
   // 시평 기반 최대지분율(=투찰금액 대비 시평) 계산 자체가 없는 기준은 문구 생략:
@@ -6433,8 +6434,9 @@ function getOneLineSummary(b, c, hideLHNote) {
   var _showSiPy=!((b.적격기준==='지자체'&&c.jijaTier===1)||b.적격기준==='LH'||b.적격기준==='도로공사'||b.적격기준==='철도공단'||b.적격기준==='한전');
   if(_showSiPy && !(hideLHNote && b.적격기준==='LH')){summary+='/시평>투찰금액*지분율';}
   if(b.송전자격)summary+='/'+songjeonShort(b.송전자격)+(b.전원자격?'(각각)':''); // 2026-12-03 가공송전자격 — (각각)=구성원 전원, 없으면 1개사 이상
-  var _ind=개별항목요약(b);
-  if(_ind.length)summary+='/'+_ind.join('/');
+  // 2026-12-21: 1번째 줄에 없는 개별항목만 2번째 줄에 { }로 표시
+  var _ind=개별항목요약(b,c);
+  if(_ind.length)summary+='\n{'+_ind.join('/')+'}';
   return summary;
 }
 
@@ -13328,8 +13330,8 @@ function bind(){
         // 상단: 한줄요약
         '<div style="padding:12px 16px;border-bottom:2px solid var(--border);background:#f8fafc">'+
           '<div style="font-size:11px;font-weight:700;color:#0369a1;margin-bottom:5px;letter-spacing:.04em">■ 한줄요약</div>'+
-          '<textarea id="m-sum-txt" rows="2" readonly style="width:100%;font-size:13px;padding:6px 8px;border:1px solid #bae6fd;border-radius:4px;font-family:monospace;background:#fff;resize:none;box-sizing:border-box">'+esc(summary)+'</textarea>'+
-          '<div style="font-size:10px;color:#9ca3af;margin-top:3px">형식: 적격기준/지역/의무%/시평억/실적억(추정)/N인X%/개별항목</div>'+
+          '<textarea id="m-sum-txt" rows="4" readonly style="width:100%;font-size:13px;padding:6px 8px;border:1px solid #bae6fd;border-radius:4px;font-family:monospace;background:#fff;resize:none;box-sizing:border-box">'+esc(summary)+'</textarea>'+
+          '<div style="font-size:10px;color:#9ca3af;margin-top:3px">형식: 적격기준/지역/의무%/시평억/실적억(추정)/N인X% · 2번째 줄 {개별항목}</div>'+
           '<div style="text-align:right;margin-top:6px"><button class="btn" id="m-sum-copy" style="background:#0369a1;padding:3px 10px;font-size:12px">📋 복사</button></div>'+
         '</div>'+
         // 하단: 협정메세지
