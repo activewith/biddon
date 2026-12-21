@@ -20,10 +20,22 @@ test('조달청: 실적 부족 → 미달 + 필요실적 표시', () => {
   const r = solo('갑');
   assert.equal(r.ok, false); assert.match(r.사유, /실적/); assert.ok(r.needPerf > 0);
 });
-test('조달청: 시평이 투찰금액보다 작으면 최대지분율 초과로 미달', () => {
+test('조달청 단독: 시평이 투찰금액보다 작아도 최대지분율 게이트 미적용', () => {
   setDb([co({시평액:500000000})]);
   const r = solo('갑');
-  assert.equal(r.over, true); assert.equal(r.ok, false);
+  assert.equal(r.over, false, r.사유); assert.equal(r.ok, true, r.사유);
+});
+test('조달청 단독: 공고에 시평제한이 있으면 그대로 미달', () => {
+  ev(`state.bid.시평제한=1000000000;`);
+  setDb([co({시평액:500000000})]);
+  const r = solo('갑');
+  ev(`state.bid.시평제한=null;`);
+  assert.equal(r.ok, false); assert.match(r.사유, /시평/);
+});
+test('조달청 2개사 조합: 시평 기반 최대지분율 게이트는 유지', () => {
+  setDb([co({시평액:500000000}), co({업체명:'을'})]);
+  const r = ev(`(function(){var x=calcSlot({slots:[{grp:'실적',업체명:'갑',지분율:50},{grp:'지역',업체명:'을',지분율:50}]},calcBid());return {적격:x.적격,사유:x.적격사유,over:x.ROW[0].over};})()`);
+  assert.equal(r.over, true); assert.equal(r.적격, false); assert.match(r.사유, /최대지분율/);
 });
 test('지역 선택이 있으면 자사 소재지가 달라 미달', () => {
   ev(`state.bid.지역선택=['서울'];`);

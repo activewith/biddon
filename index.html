@@ -4070,7 +4070,7 @@ function genericSoloScore(c,calc){
   var E6=kepcoAwareE6(calc);
   var needPerf=(E6>0&&!(r.합산실적>E6))?E6:null; // 실적은 제한값 '초과'여야 통과(조달청 judge와 같은 부등호)
   var needSi=(calc.E3>0&&!(r.합산시평>calc.E3))?calc.E3:null;
-  var needMaxShare=(row.over&&calc.E7>0)?calc.E7:null; // 최대지분율 100% 미만 = 시평액이 투찰금액에 못 미침
+  var needMaxShare=(row.over&&calc.E7>0)?calc.E7:null; // 최대지분율 100% 미만 = 시평액이 투찰금액에 못 미침(조달청 단독은 over=false)
   return{combo:combo,r:r,row:row,regionOK:regionOK,gjOK:gjOK,ok:!!r.적격&&regionOK&&gjOK,needPerf:needPerf,needSi:needSi,needMaxShare:needMaxShare,gj:gj};
 }
 var GEN_SOLO_OPEN_KEY='biddon_gensolo_open';
@@ -4115,11 +4115,12 @@ function renderGenericSolo(calc){
       '<td style="'+td+';text-align:left;font-weight:700">'+esc(c.업체명)+'</td>'+
       '<td style="'+td+'">'+FMT_NUM(Math.round(Number(row.시평액)||0))+'</td>'+
       '<td style="'+td+';color:'+(s.needPerf?'#dc2626':'#111827')+'">'+FMT_NUM(Math.round(r.합산실적||0))+'</td>'+
-      '<td style="'+td+';color:'+(row.over?'#dc2626':'#111827')+'">'+(calc.jijaTier===1||calc.isDoRo||calc.isRail?'<span style="color:#6b7280">제한없음</span>':TRIMDEC(maxShare)+'%')+'</td>'+
+      '<td style="'+td+';color:'+(row.over?'#dc2626':'#111827')+'">'+(calc.jijaTier===1||calc.isDoRo||calc.isRail||row.단독시평예외?'<span style="color:#6b7280">제한없음</span>':TRIMDEC(maxShare)+'%')+'</td>'+
       '<td style="'+td+';color:'+((r.순신인도||0)<0?'#dc2626':'#111827')+'">'+TRIM3(r.순신인도||0)+'</td>'+
       (showScore?'<td style="'+td+'">'+scoreTxt+'</td>':'')+
       '<td style="'+td+';text-align:center">'+verdict+'</td>'+
-      '<td style="'+td+';text-align:left;color:#b91c1c;white-space:normal;min-width:180px">'+esc(reasons.join(' · '))+'</td></tr>';
+      '<td style="'+td+';text-align:left;color:#b91c1c;white-space:normal;min-width:180px">'+esc(reasons.join(' · '))+
+        (row.단독시평예외?'<div style="color:#b45309">시평이 투찰금액 미만 — 공고 입찰참가자격의 시평 조건 확인</div>':'')+'</td></tr>';
   }).join('');
   root.innerHTML=head+info+'<div style="overflow-x:auto"><table style="border-collapse:collapse;width:100%;background:#fff">'+
     '<thead><tr><th style="'+th+';text-align:left">업체</th><th style="'+th+'">시평액</th><th style="'+th+'">실적('+(calc.use3yr?'3년':'5년')+')</th><th style="'+th+'">최대지분율</th><th style="'+th+'">순신인도</th>'+
@@ -6626,6 +6627,12 @@ function calcSlot(combo,calc){
   });
   // 분담/소방/통신은 실적·시평·신인도 계산에서는 제외
   var 적격계산ROW=ROW.filter(function(r){return !isDamGrp(r.grp);});
+  // 2026-12-21: 조달청 적격심사 세부기준 제3조② — 단독(1인) 참가는 시평에 따른 시공비율을 산정하지 않으므로
+  // 시평 기반 최대지분율 게이트를 적용하지 않는다. 공고의 '시평제한'(E3) 게이트는 그대로 유지한다.
+  var _참여=적격계산ROW.filter(function(r){return(r.업체명||'').trim()!=='';});
+  var 조달청단독=calc.적격모듈===적격기준_조달청&&!calc.isJija&&!calc.isDoRo&&!calc.isKW&&!calc.isRail&&!calc.isLH&&!calc.isKEPCO
+    &&_참여.length===1&&Math.abs((Number(_참여[0].지분율)||0)-100)<1e-6;
+  if(조달청단독&&_참여[0].over){_참여[0].over=false;_참여[0].단독시평예외=true;}
   var 합산실적=적격계산ROW.reduce(function(a,r){return a+r.지분환산실적;},0);
   var 합산시평=적격계산ROW.reduce(function(a,r){return a+r.지분환산시평;},0);
   var 합산시평_raw=적격계산ROW.reduce(function(a,r){return a+(Number(r.시평액)||0);},0); // LH: 지분율 미적용 합산
