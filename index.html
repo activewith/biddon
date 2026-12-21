@@ -6365,7 +6365,13 @@ function 개별항목요약(b,c){
   var eok=function(v){return (Math.ceil(Number(v)/10000000)/10).toFixed(1)+'억';};
   if(c.분담시평>0)out.push('분담시평'+eok(c.분담시평));
   if(b.적격기준==='LH'&&Number(b.lh순공사원가)>0)out.push('순공사원가'+eok(b.lh순공사원가));
-  if(b.적격기준==='철도공단'&&typeof b.기술자요구==='string'&&요약문자(b.기술자요구))out.push('기술자('+요약문자(b.기술자요구)+')');
+  // 철도 기술점수·기술자 요구는 2번째 줄에만 '기술N점(전기, 초급, 3년)'으로 합쳐 표시
+  if(b.적격기준==='철도공단'&&railTechRequired(b)&&!railIsFire(b.공종)){
+    var _rt=railTechGradeTable(c.E5);
+    var _req=typeof b.기술자요구==='string'?요약문자(b.기술자요구):'';
+    if(_rt&&_rt.rows&&_rt.rows[0])out.push('기술'+_rt.rows[0].min+'점'+(_req?'('+_req+')':''));
+    else if(_req)out.push('기술자('+_req+')');
+  }
   if(b.적격기준==='한전'){
     if(b.한전변전가점)out.push('변전전기원');
     if(b.한전케이블)out.push('전력케이블(Plug-in)');
@@ -6423,10 +6429,6 @@ function getOneLineSummary(b, c, hideLHNote) {
   parts.push(실적str);
   if(b.적격기준==='LH'&&b.lh지분율기준!=null&&Number(b.lh지분율기준)>0){var _지억=Math.ceil(Number(b.lh지분율기준)/10000000)/10;parts.push('지분기준'+_지억.toFixed(1)+'억');}
   parts.push(구성str);
-  if(b.적격기준==='철도공단'&&railTechRequired(b)&&!railIsFire(b.공종)){
-    var _rtSum=railTechGradeTable(c.E5);
-    if(_rtSum&&_rtSum.rows&&_rtSum.rows[0])parts.push('기술'+_rtSum.rows[0].min+'점');
-  }
 
   var summary=parts.join('/');
   // 시평 기반 최대지분율(=투찰금액 대비 시평) 계산 자체가 없는 기준은 문구 생략:
