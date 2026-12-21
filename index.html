@@ -78,7 +78,7 @@ header nav button.active{background:var(--primary)}
 .bid-screen-tab-wrap.active-wrap .bid-del-btn{color:#64748b}
 .bid-screen-tab-wrap.search-hit{background:#f59e0b;box-shadow:0 0 0 2px #fbbf24 inset}
 /* 2026-12-03: 반대로 변경 — 전송 미완료 탭(새 탭 포함, not-sent)과 '+' 버튼이 초록, 전송 완료 탭(all-sent)은 기본색 (검색 강조가 우선) */
-/* 2026-12-21: 색 맞바꿈 — 미전송 탭은 짙은 초록(#14532d), '+' 버튼·새 탭은 밝은 초록(#16a34a) */
+/* 2026-12-21: 색 맞바꿈 — 미전송 탭은 짙은 초록(#14532d), '+' 버튼·새 탭은 밝은 초록(#4ade80) */
 .bid-screen-tab-wrap.not-sent{background:#14532d}
 .bid-screen-tab-wrap.not-sent button[data-bid-screen]{color:#bbf7d0}
 .bid-screen-tab-wrap.not-sent .bid-del-btn{color:#dcfce7}
@@ -91,15 +91,15 @@ header nav button.active{background:var(--primary)}
 .bid-screen-tab-wrap.search-hit.not-sent button[data-bid-screen]{color:#1a1a2e}
 .bid-screen-tab-wrap.search-hit button[data-bid-screen]{color:#1a1a2e;font-weight:700}
 .bid-screen-tab-wrap.search-hit.active-wrap{background:#fde68a}
-/* '+' 버튼과 새(빈) 탭은 밝은 초록(#16a34a) — 미전송 탭(#14532d)과 구분 */
-.bid-screen-tab-wrap.new-tab,.bid-screen-tab-wrap.new-tab.not-sent{background:#16a34a}
-.bid-screen-tab-wrap.new-tab button[data-bid-screen]{color:#fff}
-.bid-screen-tab-wrap.new-tab .bid-del-btn{color:#dcfce7}
-.bid-screen-tab-wrap.new-tab.active-wrap,.bid-screen-tab-wrap.new-tab.not-sent.active-wrap{background:#86efac}
+/* '+' 버튼과 새(빈) 탭은 밝은 초록(#4ade80) — 미전송 탭(#14532d)과 구분 */
+.bid-screen-tab-wrap.new-tab,.bid-screen-tab-wrap.new-tab.not-sent{background:#4ade80}
+.bid-screen-tab-wrap.new-tab button[data-bid-screen]{color:#052e16;font-weight:700}
+.bid-screen-tab-wrap.new-tab .bid-del-btn{color:#14532d}
+.bid-screen-tab-wrap.new-tab.active-wrap,.bid-screen-tab-wrap.new-tab.not-sent.active-wrap{background:#bbf7d0}
 .bid-screen-tab-wrap.new-tab.active-wrap button[data-bid-screen]{color:#0f172a}
 .bid-screen-tab-wrap.new-tab.active-wrap .bid-del-btn{color:#166534}
 .bid-screen-tab-wrap.search-hit.new-tab{background:#f59e0b}.bid-screen-tab-wrap.search-hit.new-tab.active-wrap{background:#fde68a}.bid-screen-tab-wrap.search-hit.new-tab button[data-bid-screen]{color:#1a1a2e}
-#btn-add-bid-screen{flex:0 0 auto;align-self:flex-end;background:#16a34a;font-weight:700;border-radius:7px 7px 0 0;height:32px;padding:0 12px;border:none;color:#fff;cursor:pointer}
+#btn-add-bid-screen{flex:0 0 auto;align-self:flex-end;background:#4ade80;font-weight:700;border-radius:7px 7px 0 0;height:32px;padding:0 12px;border:none;color:#052e16;cursor:pointer}
 main{padding:12px;max-width:1700px;margin:0 auto}
 .panel{background:var(--panel);border:1px solid var(--border);border-radius:8px;padding:12px;margin-bottom:12px}
 /* 2026-09-14: "1. 공고 입력" 패널을 헤더 바로 아래에 고정(position:sticky)해, "2. 조합" 패널을 스크롤해도
