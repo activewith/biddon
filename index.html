@@ -10097,6 +10097,7 @@ function showPdfResultModal(found,preview){
     });
   }
   function _doApplyPdf(rebidItem){
+    var _bcPrev=baseCheckSnap(); // 2026-12-22: 기초금액 입력 전후 지역업체 점검용
     if(found.공사명){
       state.bid.공고명=found.공사명;
       state.bid.공고명저장일시=new Date().toISOString();
@@ -10204,6 +10205,7 @@ function showPdfResultModal(found,preview){
     save();refreshBidStats();refreshCombos();updateBidNameLabel();renderBidScreenTabs();root.innerHTML='';
     if(_rebidDone){toast('공고 정보 + 취소공고 조합 '+rebidItem.combos.length+'개 반영 완료','ok');try{gistPushNow();}catch(e){}}
     else{toast('공고 정보 반영 완료','ok');if(biddaiComposeOn())setTimeout(openBiddaiComposeModal,30);} // 2026-12-17 BiddAI 자동구성
+    checkBaseRegion(_bcPrev);
   }
 }
 
@@ -11085,6 +11087,108 @@ function biddaiApplyRows(pick,mode){ withLegacyDBIfNeeded(function(){
 function biddaiToggle(){
   state.settings.biddaiCompose=!biddaiComposeOn();save();renderAgentBtn();
   toast('BiddAI 자동구성 '+(biddaiComposeOn()?'켜짐 — 공고문분석 [선택 항목 반영] 시 자동구성 제안이 뜹니다':'꺼짐'),'ok');
+}
+
+// ████ SECTION: 기초금액 입력 전후 지역업체 점검 (2026-12-22) ████
+// 기초금액(또는 배율·A값)이 바뀌면 같은 공고를 '입력 전 값'과 '입력 후 값'으로 각각 판정해 달라진 점을 팝업으로 알린다.
+//  ① 구성 누락: 입력 후 기준으로 지역업체 구성 대상(단독가능 아님 · 불가/지분미달 아님 · 최대지분율 ≥ 지역의무지분)인데 조합에 없는 업체
+//     - 변동: 입력 전에는 대상이 아니던 업체(예: 단독가능 → 단독 미달) / 기존: 입력 전부터 대상이었으나 빠져 있던 업체
+//     - 지역의무지분 미입력 공고는 기준선이 없어 '변동'만, 지역제한 없음·전국 공고는 ①을 건너뜀
+//  ② 적격 미달: 입력 전 적격 → 입력 후 부적격이 된 조합, 최대지분율을 새로 초과한 지역업체
+//  ③ 단독 전환: 조합에 들어 있는데 입력 후 단독가능이 된 지역업체
+// '비교' 조합은 구성으로 보지 않는다. 한전·국방부(단독 판정)와 업체가 든 조합이 없는 공고는 대상 아님.
+function baseCheckSnap(){var b=state.bid;return{기초금액:b.기초금액,기초배율:b.기초배율,A값:b.A값,추정가격:b.추정가격};}
+function _bcNum(v){return (v==null||v===''||isNaN(v))?null:Number(v);}
+function _bcCalcWith(vals){
+  var b=state.bid,keep={기초금액:b.기초금액,기초배율:b.기초배율,A값:b.A값};
+  try{b.기초금액=vals.기초금액;b.기초배율=vals.기초배율;b.A값=vals.A값;return calcBid();}
+  finally{Object.assign(b,keep);}
+}
+// 지역업체 상태: solo=단독가능 / ok=구성 대상 / low=혼자 의무지분 미충족 / blocked=지분미달·조건부·송전자격 불가 / none=공종 불일치
+function _bcStatus(c,calc){
+  var jt=c.공사업종||'',gj=calc.공종||'전기';
+  if(jt.indexOf(isComplexGongjong(gj)?'전기':gj)<0)return'none';
+  if(isRegionSoloPossible(c,calc))return'solo';
+  if(biddaiBlocked(c,'지역',calc))return'blocked';
+  var 의무=Number(state.bid.지역의무지분)||0;
+  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo;
+  return (최대무시||_bdaiMaxPct(c,calc)>=의무-1e-9)?'ok':'low';
+}
+function baseRegionDiff(prev){ return withLegacyDBIfNeeded(function(){
+  var b=state.bid;
+  // 다른 공고(추정가격이 다름)로 바뀐 탭이면 이전 기초금액·A값은 무의미 → 이 공고의 추정가격×배율과 비교
+  if(_bcNum(prev.추정가격)!==_bcNum(b.추정가격))prev={기초금액:null,기초배율:b.기초배율,A값:null};
+  if(_bcNum(prev.기초금액)===_bcNum(b.기초금액)&&_bcNum(prev.기초배율)===_bcNum(b.기초배율)&&_bcNum(prev.A값)===_bcNum(b.A값))return null;
+  var c1=calcBid();
+  if(!(c1.E5>0)||c1.isKEPCO||c1.isMND)return null;
+  var c0=_bcCalcWith(prev);
+  var name=function(s){return((s&&s.업체명)||'').trim();};
+  var where={},cmpOnly={};
+  state.combos.forEach(function(cb,ci){(cb.slots||[]).forEach(function(s){var n=name(s);if(!n)return;var m=cb.비교?cmpOnly:where;(m[n]=m[n]||[]).push(ci);});});
+  if(!Object.keys(where).length)return null;
+  var regs=getRegionList(),hasReg=regs.length>0&&!isRegionNationwide(regs),의무=Number(b.지역의무지분)||0;
+  var jong=c1.공종||'전기';
+  var perf=function(c){var p=getCompPerfData(c,jong);return Number((c1.use3yr?p.실적3:p.실적5)||0);};
+  var out={c0:c0,c1:c1,missNew:[],missOld:[],fail:[],solo:[]};
+  if(hasReg)state.db.forEach(function(c){
+    if(!regionMatchCo(regs,c))return;
+    var s1=_bcStatus(c,c1),s0=_bcStatus(c,c0);
+    if(where[c.업체명]){
+      if(s1==='solo'&&s0!=='solo')out.solo.push({name:c.업체명,ci:where[c.업체명],perf:perf(c)});
+      return;
+    }
+    if(s1!=='ok'||(s0==='ok'&&!(의무>0)))return;
+    var ded=0;try{ded=c1.isJija?jijaEffectiveDeduction(c,c1).value:getEffectiveDeduction(c,c1).value;}catch(e){}
+    (s0==='ok'?out.missOld:out.missNew).push({name:c.업체명,s0:s0,max0:_bdaiMaxPct(c,c0),max1:_bdaiMaxPct(c,c1),perf:perf(c),sip:Number(getCompPerfData(c,jong).시평액)||0,ded:Number(ded)||0,자사:!!c.is자사,cmp:!!cmpOnly[c.업체명]});
+  });
+  state.combos.forEach(function(cb,ci){
+    if(cb.비교||!(cb.slots||[]).some(name))return;
+    var r0=calcSlot(cb,comboCalcFor(cb,c0)),r1=calcSlot(cb,comboCalcFor(cb,c1));
+    var over=r1.ROW.filter(function(r,i){return r.지역매치&&r.over&&!r0.ROW[i].over;}).map(function(r){return{name:r.업체명,share:Number(r.지분율)||0,max:r.최대지분율_pct};});
+    if(!(r0.적격&&!r1.적격)&&!over.length)return;
+    out.fail.push({ci:ci,names:r1.ROW.filter(name).map(function(r){return{name:r.업체명,share:Number(r.지분율)||0,region:hasReg&&r.지역매치};}),reason:r1.적격사유,was:r0.적격,over:over,sent:!!cb.전송});
+  });
+  return out;
+}); }
+function _bcHas(d){return !!(d&&(d.missNew.length||d.missOld.length||d.fail.length||d.solo.length));}
+function checkBaseRegion(prev){
+  var d;try{d=baseRegionDiff(prev);}catch(e){console.error('기초금액 전후 점검 실패',e);toast('기초금액 전후 지역업체 점검 오류: '+e.message,'bad');return;}
+  if(_bcHas(d))openBaseRegionModal(d);
+}
+function openBaseRegionModal(d){
+  var old=document.getElementById('m-base-region');if(old)old.remove();
+  var c0=d.c0,c1=d.c1,의무=Number(state.bid.지역의무지분)||0;
+  var td='padding:5px 8px;border-top:1px solid var(--border);font-size:12px;vertical-align:top;text-align:left';
+  var N=function(v){return FMT_NUM(Math.round(v||0));};
+  var tag=function(t,col){return ' <span style="font-size:10px;font-weight:700;color:'+col+'">'+t+'</span>';};
+  var nm=function(m){return '<b>'+esc(m.name)+'</b>'+(m.자사?tag('자사','#1d4ed8'):'')+(m.ded>0?tag('감점 -'+TRIM3(m.ded),'#b45309'):'')+(m.cmp?tag('비교 조합에만 있음','#64748b'):'');};
+  var e60=kepcoAwareE6(c0),e61=kepcoAwareE6(c1);
+  function why(m){
+    if(m.s0==='solo')return '단독가능 → <b style="color:#dc2626">단독 미달</b>'+(m.perf<e61?' (실적 '+N(m.perf)+' &lt; 실적제한 '+N(e61)+')':'');
+    if(m.s0==='low')return '최대지분율 '+TRIMDEC(m.max0)+'% → '+TRIMDEC(m.max1)+'% (지역의무지분 '+TRIMDEC(의무)+'% 충족)';
+    return '최대지분율 '+TRIMDEC(m.max0)+'% → '+TRIMDEC(m.max1)+'% (최소지분율 충족)';
+  }
+  function sec(title,color,body){return '<div style="font-weight:700;font-size:13px;color:'+color+';margin:12px 0 4px">'+title+'</div><table style="width:100%;border-collapse:collapse">'+body+'</table>';}
+  var h='';
+  if(d.missNew.length)h+=sec('① 구성 누락 — 이번 변경으로 구성 대상이 된 지역업체 ('+d.missNew.length+')','#dc2626',d.missNew.map(function(m){
+    return '<tr><td style="'+td+';white-space:nowrap">'+nm(m)+'</td><td style="'+td+'">'+why(m)+'</td><td style="'+td+';white-space:nowrap">최대 '+TRIMDEC(m.max1)+'%</td></tr>';}).join(''));
+  if(d.fail.length)h+=sec('② 적격 미달 — 이미 구성된 조합 ('+d.fail.length+')','#dc2626',d.fail.map(function(f){
+    return '<tr><td style="'+td+';white-space:nowrap">조합 #'+(f.ci+1)+(f.sent?tag('전송됨','#b45309'):'')+'</td><td style="'+td+'">'+f.names.map(function(x){return (x.region?'<b>'+esc(x.name)+'</b>':esc(x.name))+' '+TRIMDEC(x.share);}).join(' : ')+'</td><td style="'+td+'">'+(f.was?'적격 → ':'')+'<b style="color:#dc2626">'+esc(f.reason)+'</b>'+
+      f.over.map(function(o){return '<br>'+esc(o.name)+' '+TRIMDEC(o.share)+'% &gt; 최대 '+TRIMDEC(o.max)+'%';}).join('')+'</td></tr>';}).join(''));
+  if(d.solo.length)h+=sec('③ 단독가능으로 바뀐 구성업체 ('+d.solo.length+')','#b45309',d.solo.map(function(s){
+    return '<tr><td style="'+td+';white-space:nowrap"><b>'+esc(s.name)+'</b></td><td style="'+td+'">조합 '+s.ci.map(function(i){return '#'+(i+1);}).join(', ')+' · 실적 '+N(s.perf)+' ≥ 실적제한 '+N(e61)+'</td></tr>';}).join(''));
+  if(d.missOld.length)h+='<div style="font-weight:700;font-size:13px;color:#475569;margin:12px 0 4px">변경 전부터 구성 대상이지만 조합에 없는 지역업체 ('+d.missOld.length+')</div>'+
+    '<div style="font-size:12px;line-height:1.9">'+d.missOld.map(function(m){return '<span style="display:inline-block;border:1px solid var(--border);border-radius:4px;padding:0 6px;margin:0 4px 4px 0">'+nm(m)+' '+TRIMDEC(m.max1)+'%</span>';}).join('')+'</div>';
+  var chg=function(l,a,b){return Math.round(a||0)===Math.round(b||0)?'':'<div>'+l+' '+N(a)+' → <b>'+N(b)+'</b></div>';};
+  var ov=document.createElement('div');ov.className='modal-back';ov.id='m-base-region';ov.style.zIndex='150';
+  ov.innerHTML='<div class="modal" style="width:720px;max-width:96vw;max-height:88vh;display:flex;flex-direction:column;border:2px solid #dc2626">'+
+    '<h3 style="margin-top:0">⚠ 기초금액 변경 — 지역업체 구성 확인</h3>'+
+    '<div style="font-size:12px;color:#374151;background:#f8fafc;border-radius:6px;padding:6px 10px;line-height:1.7">'+
+      chg('기초가격',c0.E4_eff,c1.E4_eff)+chg('실적제한',e60,e61)+chg('예상투찰금액',c0.E7,c1.E7)+'</div>'+
+    '<div style="overflow:auto;flex:1">'+h+'</div>'+
+    '<div class="row" style="justify-content:flex-end;margin-top:10px"><button type="button" class="btn" data-bc-close style="background:#2563eb">확인</button></div></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('[data-bc-close]').onclick=function(){ov.remove();};
 }
 
 // ████ SECTION: 자사 최적 조합 제안 (2026-12-10) ████
@@ -12737,7 +12841,7 @@ function bind(){
     var _bf=$('#in-기초금액');if(!_bf)return;
     _bf.addEventListener('focus',function(){_bf.value=(_bf.value||'').replace(/,/g,'');});
     _bf.addEventListener('blur',function(){
-      var b=state.bid;
+      var b=state.bid,_bcPrev=baseCheckSnap();
       var hasAmt=(b.기초금액!=null&&b.기초금액!==''&&!isNaN(b.기초금액));
       var raw=(_bf.value||'').replace(/[,\s×xX*]/g,'');
       if(raw===''){
@@ -12752,7 +12856,7 @@ function bind(){
         if(!hasAmt&&Number(b.기초배율)===n)return renderBaseField();
         b.기초금액=null;b.기초배율=n;
       }
-      renderBaseField();save();refreshBidStats();refreshCombos();
+      renderBaseField();save();refreshBidStats();refreshCombos();checkBaseRegion(_bcPrev);
     });
   })();
   ['in-시평제한','in-분담시평','in-추정가격'].forEach(function(id){
@@ -12941,7 +13045,8 @@ function bind(){
   applyInstitutionUI(b.적격기준);
   attachMoneyHandlers($('#in-A값'));
   $('#in-A값').addEventListener('blur',function(){
-    state.bid.A값=readMoney($('#in-A값'));save();refreshBidStats();refreshAllCombosMath();
+    var _bcPrev=baseCheckSnap();
+    state.bid.A값=readMoney($('#in-A값'));save();refreshBidStats();refreshAllCombosMath();checkBaseRegion(_bcPrev);
   });
   // 사정률 전용 핸들러 ─────────────────────────────────────────────
   (function(){
