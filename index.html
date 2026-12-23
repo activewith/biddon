@@ -3206,6 +3206,7 @@ function calcEconScore(dbEntry,calc,공종Override){
   var isJija=calc?calc.isJija:false;
   var jijaTier=calc?calc.jijaTier:0;
   var _econGJ=공종Override||(calc&&calc.공종)||'전기';
+  if(calc&&calc.경영만점)return{type:calc.소액구간.key,배점:calc.소액구간.배점,부채:{g:'만점',s:0},유동:{g:'만점',s:0},영업:null,score:calc.소액구간.배점,rD:0,rU:0,yr:null}; // LH 추정 1억 미만
   var avgD,avgU;
   if(공종Override==='통신'||공종Override==='소방'){
     var _caOv=activeCompanyAvg();
@@ -3226,7 +3227,7 @@ function calcEconScore(dbEntry,calc,공종Override){
   var rU=_fU1?econForcedLiqRatio(_fU1):(Number(_pd.유동비율)/avgU)*100;
   if(isNaN(rD)||isNaN(rU))return null;
   var yr=calcYears(_pd.공사업등록일);
-  if(calc&&calc.소액구간)return jodalSmallEcon(calc.소액구간,rD,rU,yr,_fD1,_fU1); // 2026-12-23 조달청 10억 미만
+  if(calc&&calc.소액구간)return smallTierEcon(calc.소액구간,rD,rU,yr,_fD1,_fU1); // 2026-12-23 10억 미만(조달청·LH·지자체)
   // ── 지자체는 econScore 시그니처가 다름(E5 대신 jijaTier가 필요) — 그릇(적격모듈)과 별개로 기존 방식 유지 ──
   if(isJija&&jijaTier>0)return 적격기준_지자체.econScore(rD,rU,yr,jijaTier);
   // ── 그 외 기관(조달청/LH/철도공단/도로공사/수자원공사 등)은 전부 (rD,rU,yr,E5) 시그니처를 공유하므로
@@ -3272,55 +3273,83 @@ function creditGradeScore(grade){
   if(['B+','B','B0','B-'].indexOf(g)>=0)return 34.0;
   return 30.0; // CCC+이하, CC, C, D
 }
-// ████ SECTION: 조달청 추정가격 10억 미만 구간 (2026-12-23) ████
-// 근거: 조달청 시설공사 적격심사세부기준(2026-07-01 시행) 별표2·4·5·7(B공사)·8·9·10 — 전기·정보통신·소방 공사 기준.
-//  3억~10억  : 시공 15(5년실적÷(기초×1/2)) + 경영 15(별표7 B공사) + 가격 70−20×|90−비율|
-//  8천만~3억 : 시공 5(5년실적÷(기초×1/2))  + 경영 5(별표9)        + 가격 90−20×|90−비율|
-//  8천만 미만: 실적 평가 없음                + 경영 10(별표8)       + 가격 90−20×|90−비율|
-// 가격점수가 65/85점이 되려면 비율 89.75% 이상이어야 하므로(계수 20) 기본 투찰률은 89.745%(10억 이상은 88.745% 그대로).
-// 반영하지 않은 가점(모두 보수적으로 제외): 지역업체 가산(별표17), 여성·사회적·장애인기업 가산, 8천만 미만 특별신인도 2점.
-// 대상: 적격기준이 조달청이거나 조달청 기준을 그대로 쓰는 발주처(인천공항·사용자 추가 발주처·미선택).
-//       LH·도로공사·수자원공사·철도공단·지자체는 기준서 원문 대조 전이라 기존 계산을 유지한다.
-var JODAL_SMALL_RATE=0.89745;
-var JODAL_SMALL_NO_SIPY_LIMIT=500000000; // 제3조②4: 전기·정보통신·소방은 추정가격 5억 이상만 시평으로 시공비율 산정
-var JODAL_SMALL_TIERS=[
-  {key:'7B',label:'3억~10억',min:300000000,배수:0.5,배점:15,
-    부채:[{t:100,g:'A',s:7.0},{t:130,g:'B',s:6.2},{t:160,g:'C',s:5.4},{t:190,g:'D',s:4.6},{g:'E',s:3.8}],
-    유동:[{t:100,g:'A',s:7.0},{t:90,g:'B',s:6.2},{t:80,g:'C',s:5.4},{t:70,g:'D',s:4.6},{g:'E',s:3.8}],영업:true},
-  {key:'9',label:'8천만~3억',min:80000000,배수:0.5,배점:5,
-    부채:[{t:100,g:'A',s:3.0},{t:130,g:'B',s:2.7},{t:160,g:'C',s:2.4},{t:190,g:'D',s:2.1},{g:'E',s:1.8}],
-    유동:[{t:100,g:'A',s:2.0},{t:90,g:'B',s:1.8},{t:80,g:'C',s:1.6},{t:70,g:'D',s:1.4},{g:'E',s:1.2}],영업:false},
-  {key:'8',label:'8천만 미만',min:0,배수:0,배점:10,
-    부채:[{t:100,g:'A',s:5.0},{t:130,g:'B',s:4.5},{t:160,g:'C',s:4.0},{t:190,g:'D',s:3.5},{g:'E',s:3.0}],
-    유동:[{t:100,g:'A',s:5.0},{t:90,g:'B',s:4.5},{t:80,g:'C',s:4.0},{t:70,g:'D',s:3.5},{g:'E',s:3.0}],영업:false}
-];
-function jodalSmallTier(적격기준,E5){
-  if(!(E5>0)||E5>=LIMIT_10||resolveEligibilityModule(적격기준)!==적격기준_조달청)return null;
-  for(var i=0;i<JODAL_SMALL_TIERS.length;i++)if(E5>=JODAL_SMALL_TIERS[i].min)return JODAL_SMALL_TIERS[i];
+// ████ SECTION: 추정가격 10억 미만 구간 — 조달청 · LH · 지자체 (2026-12-23) ████
+// 근거(사용자 제공 원문 hwpx 대조): 조달청 시설공사 적격심사세부기준(2026.7.1 공고분~) 별표2·4·5·7~10,
+//   LH 공사적격심사세부기준(2026.5.8~) 별표3·5·6·7, 행안부 지방자치단체 입찰시 낙찰자 결정기준(2026.11.2~) 제2장의1 별표5·6·7.
+//   모두 전기·정보통신·소방 공사 기준.
+// 가격점수는 세 기관 모두 (기본점수) − 20×|90−비율| → 95점이 되려면 비율 89.75% 이상. 그래서 기본 투찰률 89.745%(LH는 기존 표기대로 89.75%).
+//  조달청 3억~10억 : 시공15(5년실적÷기초×1/2) 경영15(별표7 B공사) │ 8천만~3억: 시공5(×1/2) 경영5(별표9) │ 8천만 미만: 경영10(별표8)
+//  LH     3억~10억 : 시공15(5년실적÷공사예정금액×1 → 13점 + 품질) 경영15(별표3 B공사) │ 8천만~3억: 시공5(×1/2) 경영5 │ 8천만 미만: 경영10. 추정 1억 미만은 경영 만점
+//  지자체 4억~10억 : 시공10(3년 이상 실적 ≥ 추정×70%) 경영10 │ 2억~4억: 시공5(≥60%) 경영5 │ 2억 미만: 시공4 경영5 접근성1(8천만 미만은 시공 만점)
+//    · 지자체 만점 비율은 실적인정기간 4년 이상 기준(70%/60%)을 쓴다. 4년 미만이면 60%/50%라 실제가 더 유리하다(보수적).
+//    · DB의 3년 실적을 쓰므로 최종연도 다음 해 1/1~공고일 준공실적은 빠져 있다(보수적).
+// 반영하지 않은 가점(모두 보수적으로 제외): 지역업체 가산, 여성·장애인·사회적기업·인구감소지역 가산, 특별신인도, 신설업체 실적 인정.
+// 조달청 표는 조달청 기준을 그대로 쓰는 발주처(인천공항·사용자 추가 발주처·미선택)에도 적용. 도로공사·수자원공사·철도공단은 기준서 대조 전이라 기존 계산 유지.
+function _ecoT(cuts,scores){return cuts.map(function(t,i){return{t:t,g:'ABCD'[i],s:scores[i]};}).concat([{g:'E',s:scores[4]}]);}
+var SMALL_DEBT_CUT=[100,130,160,190],SMALL_LIQ_CUT=[100,90,80,70];
+var _S7=[7.0,6.2,5.4,4.6,3.8],_S5=[5.0,4.5,4.0,3.5,3.0],_S3=[3.0,2.7,2.4,2.1,1.8],_S2=[2.0,1.8,1.6,1.4,1.2],_S25=[2.5,2.25,2.0,1.75,1.5];
+function _smallTier(o,ds,us){o.부채=_ecoT(SMALL_DEBT_CUT,ds);o.유동=_ecoT(SMALL_LIQ_CUT,us);return o;}
+var SMALL_TIERS={
+  조달청:[
+    _smallTier({기관:'조달청',key:'7B',label:'3억~10억',min:300000000,배수:0.5,배점:15,영업:true,투찰률:0.89745},_S7,_S7),
+    _smallTier({기관:'조달청',key:'9',label:'8천만~3억',min:80000000,배수:0.5,배점:5,투찰률:0.89745},_S3,_S2),
+    _smallTier({기관:'조달청',key:'8',label:'8천만 미만',min:0,배수:0,배점:10,투찰률:0.89745},_S5,_S5)],
+  LH:[
+    _smallTier({기관:'LH',key:'LH3B',label:'3억~10억',min:300000000,배수:1,배점:15,영업:true,투찰률:0.8975},_S7,_S7),
+    _smallTier({기관:'LH',key:'LH5',label:'8천만~3억',min:80000000,배수:0.5,배점:5,투찰률:0.8975},_S3,_S2),
+    _smallTier({기관:'LH',key:'LH6',label:'8천만 미만',min:0,배수:0,배점:10,투찰률:0.8975},_S5,_S5)],
+  지자체:[
+    _smallTier({기관:'지자체',key:'지자체 별표5',label:'4억~10억',min:400000000,배수:0.7,배점:10,투찰률:0.89745},_S5,_S5),
+    _smallTier({기관:'지자체',key:'지자체 별표6',label:'2억~4억',min:200000000,배수:0.6,배점:5,투찰률:0.89745},_S25,_S25),
+    _smallTier({기관:'지자체',key:'지자체 별표7',label:'8천만~2억',min:80000000,배수:0.6,배점:5,접근성:true,투찰률:0.89745},_S25,_S25),
+    _smallTier({기관:'지자체',key:'지자체 별표7',label:'8천만 미만',min:0,배수:0,배점:5,접근성:true,투찰률:0.89745},_S25,_S25)]
+};
+// 시평으로 시공비율(최대지분율)을 제한하기 시작하는 추정가격: 조달청 제3조②4 5억, LH 제3조① 7억. 지자체는 30억(jijaTier===1로 처리).
+var NO_SIPY_SHARE_LIMIT={조달청:500000000,LH:700000000};
+function smallTierOrg(적격기준){
+  var m=resolveEligibilityModule(적격기준);
+  return m===적격기준_조달청?'조달청':m===적격기준_LH?'LH':m===적격기준_지자체?'지자체':null;
+}
+function smallTierFor(적격기준,E5){
+  if(!(E5>0)||E5>=LIMIT_10)return null;
+  var list=SMALL_TIERS[smallTierOrg(적격기준)];if(!list)return null;
+  for(var i=0;i<list.length;i++)if(E5>=list[i].min)return list[i];
   return null;
 }
 // 등급 강제지정(A~E)은 이 구간 배점표에서도 같은 등급으로 계산한다.
 function _tierByGrade(table,g){for(var i=0;i<table.length;i++)if(table[i].g===g)return{g:g,s:table[i].s};return null;}
-function jodalSmallEcon(tier,rD,rU,yr,forceD,forceU){
+function smallTierEcon(tier,rD,rU,yr,forceD,forceU){
   var d=(forceD&&_tierByGrade(tier.부채,forceD))||_econTier(tier.부채,rD,'lt');
   var u=(forceU&&_tierByGrade(tier.유동,forceU))||_econTier(tier.유동,rU,'gte');
   var o=(tier.영업&&yr!=null)?영업등급7(yr):null;
   return{type:tier.key,배점:tier.배점,부채:d,유동:u,영업:o,score:Math.round((d.s+u.s+(o?o.s:0))*1000)/1000,rD:rD,rU:rU,yr:yr};
 }
-// 별표10 '등급제한 이외 공사' 열: BB0 이상 35 / BB- 34.1 / B+~B- 33.3 / CCC+ 이하 30 → ×배점/35, 소수 둘째자리에서 반올림
-function jodalSmallCreditScore(tier,grade){
+// 조달청 별표10 '등급제한 이외 공사' 열: BB0 이상 35 / BB- 34.1 / B+~B- 33.3 / CCC+ 이하 30 → ×배점/35, 소수 둘째자리에서 반올림.
+// ('등급제한 공사'는 유자격자명부로 제한하는 공사라 전기·통신·소방은 해당 없음 — 원문 별표10 주1)
+function jodalCreditScore(grade,배점){
   var b=creditGradeScore(grade);if(!b)return 0;
   var raw=b>=35?35:b===34.5?34.1:b===34?33.3:30;
-  return Math.round(raw*tier.배점/35*10+1e-9)/10;
+  return Math.round(raw*배점/35*10+1e-9)/10;
 }
-// 신용평가 기반 경영상태 감점 (15점 만점, 별표10 등급점수×15/35). calc가 조달청 10억 미만이면 그 구간 배점으로 환산.
+function smallCreditScore(tier,grade){
+  if(tier.기관==='조달청')return jodalCreditScore(grade,tier.배점);
+  var b=creditGradeScore(grade);if(!b)return 0;
+  if(tier.기관==='LH')return Math.round(b*tier.배점/35*100)/100; // LH 별표7 '전문공사 등' 열(35/34.5/34/30)
+  return (b>=35?10:b===34.5?9.8:b===34?9.6:6.0)*tier.배점/10; // 지자체 별표5·6·7
+}
+// 신용평가 기반 경영상태 감점 (15점 만점, 별표10 등급점수×15/35). calc가 10억 미만 구간이면 그 구간 배점으로 환산.
 function getCreditDeduction(c,calc){
   var cr=parseCreditRating(c.신용평가||'');
   if(!cr||!cr.isValid)return null;
   if(calc&&calc.소액구간){
-    var _ss=jodalSmallCreditScore(calc.소액구간,cr.grade);
+    var _ss=smallCreditScore(calc.소액구간,cr.grade);
     if(!_ss)return null;
     return{grade:cr.grade,expiry:cr.expiry,deduction:Math.round((calc.소액구간.배점-_ss)*100)/100,score:_ss};
+  }
+  if(calc&&!calc.isJija&&calc.적격모듈===적격기준_조달청){ // 2026-12-23 원문 대조: 34.1/33.3 열, 소수 첫째자리
+    var _js=jodalCreditScore(cr.grade,15);
+    if(!_js)return null;
+    return{grade:cr.grade,expiry:cr.expiry,deduction:Math.round((15-_js)*100)/100,score:_js};
   }
   var baseScore=creditGradeScore(cr.grade);
   if(!baseScore)return null;
@@ -3370,10 +3399,13 @@ const 적격기준_지자체 = {
   appliesSinindo: function(){ return false; },
   // 최대지분율 제한 예외 여부 — 10~30억(tier1)만 제한 없음
   noMaxShareLimit: function(tier){ return tier===1; },
+  // tier 3(별표2): 21점 표(21/20/19/16)×15/21, tier 4(별표1): 35점 표(35/34.5/34/30)×15/35 — 2026-12-23 원문 대조
   // 신용평가 등급 → 15점 만점 직접 환산(별표10, 지자체 전용 — 조달청 등 타기관의 35점 환산과 다름).
   // jijaEffectiveDeduction/creditRefForRow가 각각 따로 갖고 있던 동일 수식을 하나로 통합.
-  creditScore15: function(grade){
+  creditScore15: function(grade,tier){
     var s=creditGradeScore(grade);
+    if(tier===3)return Math.round((s>=35?21:s===34.5?20:s===34?19:16)*15/21*10000)/10000;
+    if(tier===4)return Math.round(s*15/35*10000)/10000;
     return s>=35.0?15.0:(grade==='BB-'?14.0:(['B+','B','B0','B-'].indexOf(grade)>=0?13.0:10.0));
   },
   // 경영상태 점수(별표4/3/2/1) 계산 — 기존 calcEconScoreJija 그대로 참조(로직 이동 없음)
@@ -3391,6 +3423,12 @@ const 적격기준_지자체 = {
 //   별표1/2/4는 만점 등급(BB0 이상=감점0) 케이스만 검증됨 — 그 외 등급 신용평가표는 미확인, 잠정 미적용
 function jijaEffectiveDeduction(dbEntry,calc){
   if(!dbEntry||!calc||!calc.jijaTier)return{value:0,method:'none',grade:null,ratioDed:null,ok:false};
+  if(calc.소액구간){ // 2026-12-23 지자체 10억 미만: 재무비율/신용평가 중 유리한 쪽
+    var _se=calcEconScore(dbEntry,calc),_sr=_se?Math.max(0,Math.round((_se.배점-_se.score)*1000)/1000):null,_sc=getCreditDeduction(dbEntry,calc);
+    if(_sc&&(_sr==null||_sc.deduction<_sr))return{value:_sc.deduction,method:'credit',grade:_sc.grade,ratioDed:_sr,ok:true};
+    if(_sr!=null)return{value:_sr,method:'ratio',grade:_sc?_sc.grade:null,ratioDed:_sr,ok:true};
+    return{value:Math.abs(Number(dbEntry.감점)||0),method:'fallback',grade:null,ratioDed:null,ok:false};
+  }
   var avgD=Number(state.bid.업계평균부채비율)||0,avgU=Number(state.bid.업계평균유동비율)||0;
   var ratioDed=null;
   if(avgD&&avgU){
@@ -3414,8 +3452,12 @@ function jijaEffectiveDeduction(dbEntry,calc){
   if(cr&&cr.isValid){
     // 별표10 신용평가 점수표(15점 만점 기준): AAA~BB+/BB0=15.0, BB-=14.0, B+/B/B-=13.0, CCC+이하=10.0
     // 별표3(jijaTier===2, 최종 10점 만점)만 ×10/15 환산, 나머지(별표4/2/1)는 15점 만점 그대로 적용
-    var cs15=적격기준_지자체.creditScore15(cr.grade);
+    var cs15=적격기준_지자체.creditScore15(cr.grade,calc.jijaTier);
     creditDed=Math.round((calc.jijaTier===2?(15-cs15)*10/15:(15-cs15))*1000)/1000;
+  }
+  // 100억 이상(별표1)은 재무비율 30% + 신용평가 70% 종합평가만 허용 — 두 값이 모두 있으면 합산
+  if(calc.jijaTier===4&&creditDed!=null&&ratioDed!=null){
+    return{value:Math.round((ratioDed*0.3+creditDed*0.7)*1000)/1000,method:'ratio',grade:cr.grade,ratioDed:ratioDed,ok:true};
   }
   if(creditDed!=null&&(ratioDed==null||creditDed<ratioDed)){
     return{value:creditDed,method:'credit',grade:cr.grade,ratioDed:ratioDed,ok:true};
@@ -3502,21 +3544,29 @@ const 적격기준_LH = {
     }
     return null;
   },
+  // 구간별 배점(별표2·3·5·6). 실적·품질·경영·하도급·자재 만점과 가격 산식(기본점수−계수×|90−비율|) — 2026-12-23
+  parts: function(E5){
+    if(E5>=LIMIT_50)return{실적:13,시공:15,품질:true,경영:15,부대:10,mBase:50,기본:45,계수:2,표:'별표2 50억 이상'};
+    if(!(E5>0)||E5>=LIMIT_10)return{실적:13,시공:15,품질:true,경영:15,부대:0,mBase:70,기본:65,계수:4,표:'별표3 10억~50억'};
+    if(E5>=300000000)return{실적:13,시공:15,품질:true,경영:15,부대:0,mBase:70,기본:65,계수:20,표:'별표3 3억~10억'};
+    if(E5>=80000000)return{실적:5,시공:5,품질:false,경영:5,부대:0,mBase:90,기본:85,계수:20,표:'별표5 8천만~3억'};
+    return{실적:0,시공:0,품질:false,경영:10,부대:0,mBase:90,기본:85,계수:20,표:'별표6 8천만 미만'};
+  },
   // 입찰가격 점수 — 기존 lhCalcPriceScore 그대로 참조(로직 이동 없음)
   priceScore: lhCalcPriceScore,
   // "강제할당" 버튼 활성화 게이트용 간이 점수 — 지분율 합이 100% 미만이어도 그 비율만큼만 인정해서 계산.
   // 팝업(점수계산)과는 별개의 간이식(품질점수 85 고정 가정) — calcSlot()의 lh원점수 블록 그대로 이동.
   simpleScore: function(합산실적,E6,지분합_pct,순신인도,E5,예정가격,A값,H7){
-    var _lh실적점수0=E6>0?Math.min(합산실적/E6*13,13):0;
+    var _p0=적격기준_LH.parts(E5);
+    var _lh실적점수0=E6>0?Math.min(합산실적/E6*_p0.실적,_p0.실적):0;
     var _품질가중합0=85*(지분합_pct/100); // 팝업 기본 품질점수(85) 가정 × 지분율 합
-    var _lh품질득점0=_품질가중합0>=90?5:_품질가중합0>=88?3:_품질가중합0>=85?2:_품질가중합0>=83?1.5:_품질가중합0>=80?1:0;
-    var _lh시공경험0=Math.min(_lh실적점수0+_lh품질득점0,15);
-    var _lh경영상태0=15*(지분합_pct/100); // 지분율 합이 100%에 못 미치면 그 비율만큼만 인정(팝업과 동일)
+    var _lh품질득점0=!_p0.품질?0:_품질가중합0>=90?5:_품질가중합0>=88?3:_품질가중합0>=85?2:_품질가중합0>=83?1.5:_품질가중합0>=80?1:0;
+    var _lh시공경험0=Math.min(_lh실적점수0+_lh품질득점0,_p0.시공);
+    var _lh경영상태0=_p0.경영*(지분합_pct/100); // 지분율 합이 100%에 못 미치면 그 비율만큼만 인정(팝업과 동일)
     var _lh신인도0=Math.max(-3,Math.min(1.5,순신인도));
     var _lh하도급0=E5>=LIMIT_50?10:0;
     var _lh자재인력0=E5>=LIMIT_50?10:0;
-    var _is50억0=E5>=LIMIT_50;
-    var _mBase0=_is50억0?50:70,_mFactor0=_is50억0?2:4,_기본가격0=_is50억0?45:65;
+    var _mBase0=_p0.mBase,_mFactor0=_p0.계수,_기본가격0=_p0.기본;
     var _투찰금액0=A값?(예정가격-A값)*H7+A값:예정가격*H7;
     var _분모0=A값?(예정가격-A값):예정가격;
     var _분자0=A값?(_투찰금액0-A값):_투찰금액0;
@@ -3531,7 +3581,8 @@ const 적격기준_LH = {
   // 최종 적격 판정: 1순위(실적·시평·순신인도) 충족 시 그대로 적격, 하나라도 미달이면 2순위(95점 점수제)로
   // 재판정. calcSlot()의 "else if(calc.isLH)" 분기 그대로 이동 — 조건 순서·문구·신용등급 구제(2회) 동일.
   judge: function(합산실적,E6,합산시평,E3,순신인도,감점환산,품질평가점수,E5,예정가격,A값,H7,rescue){
-    var lh실적OK=합산실적>E6;
+    var _p=적격기준_LH.parts(E5);
+    var lh실적OK=(E6==null)?true:(합산실적>E6);
     var lh시평OK=(E3==null)?true:(합산시평>E3);
     var lh신인도OK=순신인도>=0;
     // 실적·시평은 충족하는데 순신인도만 부족한 경우, 감점업체 신용등급이 재무비율보다
@@ -3548,16 +3599,16 @@ const 적격기준_LH = {
     if(!lh시평OK)LH부족목록.push('시평');
     if(!lh신인도OK)LH부족목록.push('순신인도');
     // ── LH 점수 산정 (1순위 통과 여부와 무관하게 항상 계산 — "LH 점수 상세" 패널 표시 유지용) ──
-    var lh실적점수=E6>0?Math.min(Math.floor((합산실적/E6)*13*1000)/1000,13):0;
-    var lh품질=Math.floor((품질평가점수||0)*1000)/1000;
-    var lh시공경험=Math.min(Math.floor((lh실적점수+lh품질)*1000)/1000,15);
+    var lh실적점수=E6>0?Math.min(Math.floor((합산실적/E6)*_p.실적*1000)/1000,_p.실적):0;
+    var lh품질=!_p.품질?0:Math.floor((품질평가점수||0)*1000)/1000;
+    var lh시공경험=Math.min(Math.floor((lh실적점수+lh품질)*1000)/1000,_p.시공);
     // LH 경영상태: 감점란에 경영상태 감점이 이미 반영되므로 만점(15점) 고정
-    var lh경영상태=15,lh경영만점=true;
+    var lh경영상태=_p.경영,lh경영만점=true;
     var lh신인도=Math.max(-3,Math.min(1.5,순신인도)); // LH 별표2/7A 모두 동일 기준 (A조건=1점)
     var lh하도급=E5>=LIMIT_50?10:0;
     var lh자재인력=E5>=LIMIT_50?10:0;
     var 투찰금액2=A값?(예정가격-A값)*H7+A값:예정가격*H7;
-    var lh가격=적격기준_LH.priceScore(투찰금액2,예정가격,A값,E5>=LIMIT_50);
+    var lh가격=적격기준_LH.priceScore(투찰금액2,예정가격,A값,E5>=LIMIT_50,E5);
     var lh총점=lh시공경험+lh경영상태+lh신인도+lh하도급+lh자재인력+lh가격;
     var lh점수적격=PASS95(lh총점);
     // ② 경영상태비율만으로 점수 미달일 때, 감점업체 신용등급이 유리하면 대체 후 재판정
@@ -3590,13 +3641,14 @@ const 적격기준_LH = {
   // 있다는 점만 calcSlot의 judge()와 다르고, 계산식은 동일 계열(단, judge()는 확정 적격판정용이라
   // 수행능력에 상한을 적용하지 않는 2026-08-06 변경을 그대로 반영 — 이 팝업도 같은 방식).
   // 품질가중합은 DOM 입력값을 읽어야 해서 호출부(recalc)에서 미리 계산해 넘겨받는다.
-  popupScore: function(slots,품질가중합,필요실적,예정가격,A값,투찰금액,is50억){
+  popupScore: function(slots,품질가중합,필요실적,예정가격,A값,투찰금액,is50억,E5){
+    var _p=적격기준_LH.parts(E5!=null?E5:(is50억?LIMIT_50:LIMIT_10));
     var 지분환산실적=slots.reduce(function(a,s){return a+(Number(s.실적)||0)*(Number(s.지분율)||0)/100;},0);
     var 실적계수=필요실적>0?지분환산실적/필요실적:0;
-    var 실적점수=Math.min(실적계수*13,13);
-    var 품질득점=품질가중합>=90?5:품질가중합>=88?3:품질가중합>=85?2:품질가중합>=83?1.5:품질가중합>=80?1:0;
-    var 시공경험점수=Math.min(실적점수+품질득점,15);
-    var 합산경영=slots.reduce(function(a,s){return a+15*(Number(s.지분율)||0)/100;},0);
+    var 실적점수=Math.min(실적계수*_p.실적,_p.실적);
+    var 품질득점=!_p.품질?0:품질가중합>=90?5:품질가중합>=88?3:품질가중합>=85?2:품질가중합>=83?1.5:품질가중합>=80?1:0;
+    var 시공경험점수=Math.min(실적점수+품질득점,_p.시공);
+    var 합산경영=slots.reduce(function(a,s){return a+_p.경영*(Number(s.지분율)||0)/100;},0);
     var 합산신인도=slots.reduce(function(a,s){return a+((Number(s.신인도)||0)-(Number(s.감점)||0))*(Number(s.지분율)||0)/100;},0);
     var 신인도점수=Math.max(-3,Math.min(1.5,합산신인도));
     var 하도급점수=is50억?10:0;
@@ -3606,11 +3658,11 @@ const 적격기준_LH = {
     // — 실제 적격판정 엔진(judge())은 총점에 이 상한을 적용하지 않으므로 여기서도 Math.min으로
     // 잘라내지 않는다(사용자 확인: 30.250pt인데 30.000pt로 잘려 총점이 95.00으로 낮게 나오던 문제).
     var 수행능력합=시공경험점수+합산경영+신인도점수+하도급점수+자재점수;
-    var 수행능력상한=is50억?50:30;
+    var 수행능력상한=_p.시공+_p.경영+_p.부대*2;
     var 수행능력점수=수행능력합;
-    var 기본가격점수=is50억?45:65;
-    var mBase=is50억?50:70;
-    var mFactor=is50억?2:4;
+    var 기본가격점수=_p.기본;
+    var mBase=_p.mBase;
+    var mFactor=_p.계수;
     var 분모=A값?(예정가격-A값):예정가격;
     var 분자=A값?(투찰금액-A값):투찰금액;
     var ratio_r=분모>0?Math.round(분자/분모*10000)/10000:0;
@@ -4186,7 +4238,7 @@ function renderGenericSolo(calc){
   var E6=kepcoAwareE6(calc);
   var info='<div class="small" style="color:#4b5563;margin-bottom:6px">조합 카드와 같은 판정식에 자사 1개사를 지분율 100%로 넣어 계산 · 실적제한 '+(calc.실적면제?'평가 없음':E6>0?FMT_NUM(Math.round(E6)):'-')+' · 시평제한 '+(calc.E3>0?FMT_NUM(Math.round(calc.E3)):'-')+' · 투찰금액(최대지분율 기준) '+(calc.E7>0?FMT_NUM(Math.round(calc.E7)):'-')+
     (calc.isRail&&railScoreTier(calc.E5)&&!railIsFire(calc.공종)?' · 기술점수는 철도기술점수 DB(업체명 일치) 합산값 사용':'')+'</div>';
-  if(calc.소액구간)info+='<div class="small" style="color:#4b5563;margin-bottom:6px">조달청 10억 미만 기준('+calc.소액구간.label+') · 경영상태 '+calc.소액구간.배점+'점 만점 · 투찰률 '+TRIMDEC(calc.H7*100,3)+'%'+
+  if(calc.소액구간)info+='<div class="small" style="color:#4b5563;margin-bottom:6px">'+esc(calc.적격기준방식||'조달청')+' 10억 미만 기준('+calc.소액구간.label+') · 경영상태 '+calc.소액구간.배점+'점 만점 · 투찰률 '+TRIMDEC(calc.H7*100,3)+'%'+(calc.접근성필요?' · <b style="color:#b45309">접근성 1점(공사현장 관할·인접 시·군 소재, 광역시 현장은 전원 1점)이 없으면 94점으로 탈락 — 직접 확인</b>':'')+
     (calc.투찰률미달?' <b style="color:#dc2626">⚠ 89.745% 미만이면 가격점수가 부족해 아래 통과 업체도 탈락합니다</b>':'')+'</div>';
   var th='padding:4px 6px;border-bottom:1px solid #fed7aa;font-size:11px;color:#9a3412;text-align:right;white-space:nowrap';
   var td='padding:4px 6px;border-bottom:1px solid #ffedd5;font-size:12px;text-align:right;white-space:nowrap';
@@ -4621,10 +4673,10 @@ function readEligTablesFile(file,cb){
 // 사라지고 등급만 남는 버그가 있었음(삼화그린텍 사례). 이 함수로 두 표시(확정메세지/조합결과TXT) 모두 통일.
 function creditRefForRow(dbEntry,calc){
   if(!dbEntry)return null;
-  if(calc&&calc.isJija&&calc.jijaTier>0){
+  if(calc&&calc.isJija&&calc.jijaTier>0&&!calc.소액구간){
     var cr=parseCreditRating(dbEntry.신용평가||'');
     if(!cr||!cr.isValid)return null;
-    var cs15=적격기준_지자체.creditScore15(cr.grade);
+    var cs15=적격기준_지자체.creditScore15(cr.grade,calc.jijaTier);
     var ded=Math.round((calc.jijaTier===2?(15-cs15)*10/15:(15-cs15))*1000)/1000;
     return{grade:cr.grade,deduction:ded};
   }
@@ -6285,14 +6337,16 @@ function calcBid(){
     auto배수=E5>=LIMIT_50?2:1;
     auto투찰률=E5>=LIMIT_50?0.87495:0.88745;
   }
-  // 2026-12-23 조달청 10억 미만: 배수 1/2(8천만 미만은 실적 평가 없음), 투찰률 89.745%
-  var 소액구간=jodalSmallTier(b.적격기준,E5);
-  if(소액구간){auto배수=소액구간.배수;auto투찰률=JODAL_SMALL_RATE;}
-  var 실적면제=!!(소액구간&&소액구간.배수===0&&(b.배수==null||b.배수===''||isNaN(b.배수)));
+  // 2026-12-23 10억 미만(조달청·LH·지자체): 구간별 배수·투찰률. 배수 0은 실적 평가 없음
+  var 소액구간=smallTierFor(b.적격기준,E5);
+  if(소액구간){auto배수=소액구간.배수;auto투찰률=소액구간.투찰률;}
+  var _수기배수=!(b.배수==null||b.배수===''||isNaN(b.배수));
+  var 실적면제=!!(소액구간&&소액구간.배수===0&&(!_수기배수||소액구간.기관==='LH'));
+  var _지분면제한도=NO_SIPY_SHARE_LIMIT[smallTierOrg(b.적격기준)]||0;
   var H6=(b.배수!=null&&b.배수!==''&&!isNaN(b.배수))?Number(b.배수):auto배수;
   var H7=(b.투찰률!=null&&b.투찰률!==''&&!isNaN(b.투찰률))?Number(b.투찰률)/100:auto투찰률;
   var D7=Number(b.투찰배수)||1.02;
-  // E6: 지자체=추정가격×배수, 조달청/LH/도로공사=기초금액×배수
+  // E6: 지자체=추정가격×배수, 조달청/도로공사=기초금액×배수, LH=공사예정금액(추정가격×1.1)×배수(아래에서 다시 계산)
   var E6=isJija&&jijaTier>0?(H6*E5):(H6*E4_eff);
   var A값=(b.A값!=null&&b.A값!==''&&!isNaN(b.A값))?Number(b.A값):null;
   var 예정가격=E4_eff*D7; // 기초금액(E4) × 사정률(D7)
@@ -6302,15 +6356,19 @@ function calcBid(){
   // 이 값만은 적격판정에 직접 반영됨(분담 그룹 시평액 합산이 이 값을 넘어야 함). 2026-07-29 추가
   var 분담시평=(b.분담시평!=null&&b.분담시평!==''&&!isNaN(b.분담시평))?Number(b.분담시평):null;
   // 3년실적: 지자체이면서 추정가격 50억 이상인 경우만 (tier 3,4)
-  var use3yr=isJija&&적격기준_지자체.usesThreeYear(E5);
+  // 2026-12-23: 10억 미만(별표5~7)도 '최근 3년 이상 실적' 기준이라 3년 실적 사용
+  var use3yr=isJija&&(적격기준_지자체.usesThreeYear(E5)||!!소액구간);
   // ── LH 기준 ──────────────────────────────────────────────────────
   var isLH=(b.적격기준==='LH');
+  var lhMult=1;
   if(isLH&&E5>0){
     var 소방통신=(b.소방통신추정가!=null&&b.소방통신추정가!==''&&!isNaN(b.소방통신추정가))?Number(b.소방통신추정가):0;
     var 전기비율=소방통신>0?Math.max(0,(E5-소방통신)/E5):1.0;
-    var lhMult=E5>=LIMIT_50?2:1;
-    E6=E4_eff*lhMult*전기비율; // LH 기준: 기초금액(E4) × 배수
-    if(b.투찰률==null||b.투찰률==='')H7=E5>=LIMIT_50?0.875:0.8875; // LH 기준(87.5%/88.75%)
+    // 별표2 주5): 50억 이상은 공사예정금액×3이 원칙, 전기·정보통신은 ×2 — 소방은 ×3 (2026-12-23 원문 대조)
+    lhMult=소액구간?소액구간.배수:E5>=LIMIT_50?(normGongjong(b.공종)==='소방'?3:2):1;
+    // 2026-12-23 원문 대조: 실적계수의 분모는 기초금액이 아니라 '공사예정금액 = 추정가격 + 부가가치세'(별표2 주3, 별표3 가목)
+    E6=Math.round(E5*1.1)*lhMult*전기비율;
+    if(b.투찰률==null||b.투찰률==='')H7=소액구간?소액구간.투찰률:E5>=LIMIT_50?0.875:0.8875; // LH 기준(87.5%/88.75%)
   }
   var lh지분율기준=(isLH&&b.lh지분율기준!=null&&b.lh지분율기준!==''&&!isNaN(b.lh지분율기준))?Number(b.lh지분율기준):null;
   var 품질평가점수=Number(b.품질평가점수)||0;
@@ -6342,7 +6400,8 @@ function calcBid(){
       한전분담E6[k]=_한전base*(_pct/100)*_한전배수;
     });
   }
-  return{소액구간:소액구간,실적면제:실적면제,시평지분면제:!!(소액구간&&E5<JODAL_SMALL_NO_SIPY_LIMIT),투찰률미달:!!(소액구간&&H7<JODAL_SMALL_RATE-1e-9),
+  return{소액구간:소액구간,실적면제:실적면제,시평지분면제:E5>0&&E5<_지분면제한도,투찰률미달:!!(소액구간&&H7<0.89745-1e-9),
+         경영만점:!!(소액구간&&소액구간.기관==='LH'&&E5<100000000),접근성필요:!!(소액구간&&소액구간.접근성),lh배수:isLH?lhMult:null,
          E3:E3,분담시평:분담시평,E4_eff:E4_eff,E5:E5,H4:H4,H6:H6,H7:H7,D7:D7,E6:E6,E7:E7,A값:A값,예정가격:예정가격,
          is50억:E5>=LIMIT_50,isJija:isJija,jijaTier:jijaTier,use3yr:use3yr,isLH:isLH,lh지분율기준:lh지분율기준,품질평가점수:품질평가점수,isDoRo:isDoRo,isKW:isKW,isRail:isRail,railTechReq:railTechRequired(b),isKEPCO:isKEPCO,isMND:(b.적격기준==='국방부'),is10억:is10억,한전분담E6:한전분담E6,적격기준방식:b.적격기준,적격모듈:resolveEligibilityModule(b.적격기준),공종:normGongjong(state.bid.공종)||'전기',
          auto배수:auto배수,auto투찰률:auto투찰률};
@@ -6408,7 +6467,7 @@ function buildBidMsgHeader(b){
 function 실적배수sfx(b,c){
   var m;
   if(c.isKEPCO)m=Number((b.한전실적입력||{}).배수)||0;
-  else if(c.isLH)m=(c.E5>=LIMIT_50)?2:1;
+  else if(c.isLH)m=c.lh배수;
   else m=Number(c.H6)||0;
   return (m>0&&m!==1)?'*'+TRIM3(m):'';
 }
@@ -6418,6 +6477,7 @@ function 실적기준표기(b,c,isEst){
   var mSfx=실적배수sfx(b,c);
   var _ki=b.한전실적입력||{};
   if(c.isKEPCO&&_ki.설계사용&&Number(_ki.설계금액)>0)return '(설계'+mSfx+')';
+  if(c.isLH&&!c.isKEPCO)return '(추정*1.1'+mSfx+')';
   if(isEst)return '(추정*'+TRIM3(bidBaseMult(b))+mSfx+')';
   return mSfx?'(기초'+mSfx+')':'';
 }
@@ -6593,7 +6653,15 @@ function getEligibilityChecklist(b, c, damLabel, forceScoreInfo, lhGapInfo) {
 }
 
 // LH 입찰가격 점수 계산
-function lhCalcPriceScore(투찰금액,예정가격,A값,is50억이상){
+function lhCalcPriceScore(투찰금액,예정가격,A값,is50억이상,E5){
+  if(E5>0&&E5<LIMIT_10){ // 2026-12-23 10억 미만: 계수 20, 90.25% 이상은 기본점수
+    var _p=적격기준_LH.parts(E5);
+    var _d=A값?(예정가격-A값):예정가격,_n=A값?(투찰금액-A값):투찰금액;
+    if(!투찰금액||!예정가격||_d<=0)return _p.기본;
+    var _r=Math.round(_n/_d*10000+1e-6)/10000;
+    if(_r<=1&&_r>=0.9025)return _p.기본;
+    return Math.max(2,Math.round((_p.mBase-_p.계수*Math.abs(90-_r*100))*1000)/1000);
+  }
   if(!투찰금액||!예정가격)return is50억이상?45:65;
   var denom=A값?(예정가격-A값):예정가격;
   var numer=A값?(투찰금액-A값):투찰금액;
@@ -6703,7 +6771,8 @@ function calcSlot(combo,calc){
   // 2026-12-21: 조달청 적격심사 세부기준 제3조② — 단독(1인) 참가는 시평에 따른 시공비율을 산정하지 않으므로
   // 시평 기반 최대지분율 게이트를 적용하지 않는다. 공고의 '시평제한'(E3) 게이트는 그대로 유지한다.
   var _참여=적격계산ROW.filter(function(r){return(r.업체명||'').trim()!=='';});
-  var 조달청단독=calc.적격모듈===적격기준_조달청&&!calc.isJija&&!calc.isDoRo&&!calc.isKW&&!calc.isRail&&!calc.isLH&&!calc.isKEPCO
+  // 2026-12-23: LH(제3조①5)·지자체(제2장의1 제3절 1-가-6)도 단독 참가는 시평에 따른 시공비율을 산정하지 않으므로 같이 적용
+  var 조달청단독=(calc.적격모듈===적격기준_조달청||calc.적격모듈===적격기준_LH||calc.적격모듈===적격기준_지자체)
     &&_참여.length===1&&Math.abs((Number(_참여[0].지분율)||0)-100)<1e-6;
   if(조달청단독&&_참여[0].over){_참여[0].over=false;_참여[0].단독시평예외=true;}
   var 합산실적=적격계산ROW.reduce(function(a,r){return a+r.지분환산실적;},0);
@@ -6796,7 +6865,7 @@ function calcSlot(combo,calc){
     // 2순위: 하나라도 부족하면 기존 LH 점수제(95점 만점)로 재판정 — 이 경우 적격이어도
     // 배지는 초록이 아닌 보라 점멸(점수계산 버튼과 동일 색)로 표시하고(LH점수모드), 부족했던 항목(LH부족목록)과
     // 최종 점수(lh총점)를 확정메세지·조합결과TXT에 함께 표기한다. (적격기준_LH.judge 참고)
-    var _ljd=적격기준_LH.judge(합산실적,calc.E6,합산시평,calc.E3,순신인도,감점환산,calc.품질평가점수,calc.E5,calc.예정가격,calc.A값,calc.H7,{try:_tryCreditRescue,revert:_revertCreditRescue});
+    var _ljd=적격기준_LH.judge(합산실적,calc.실적면제?null:calc.E6,합산시평,calc.E3,순신인도,감점환산,calc.품질평가점수,calc.E5,calc.예정가격,calc.A값,calc.H7,{try:_tryCreditRescue,revert:_revertCreditRescue});
     적격=_ljd.적격;적격사유=_ljd.적격사유;감점환산=_ljd.감점환산;순신인도=_ljd.순신인도;lh데이터=_ljd.lh데이터;
   } else if(calc.적격모듈===적격기준_철도공단&&railScoreTier(calc.E5)){
     // ── 철도공단 100점 배점제 적격 판정 (별표3 전기·정보통신공사, 추정가격 3억~100억 구간) ──
@@ -6819,6 +6888,7 @@ function calcSlot(combo,calc){
     //  철도공단도 calc.적격모듈이 여기로 떨어지거나 위 railScoreTier 조건 불충족으로 이 분기를 그대로 씀)
     var _jd=적격기준_조달청.judge(합산실적,calc.실적면제?null:calc.E6,합산시평,calc.E3,순신인도,감점환산,{try:_tryCreditRescue,revert:_revertCreditRescue});
     적격=_jd.적격;적격사유=_jd.적격사유;감점환산=_jd.감점환산;순신인도=_jd.순신인도;
+    if(적격&&calc.접근성필요)적격사유+=' (접근성 1점 확인 필요)';
   }
   return Object.assign({ROW:ROW,합산실적:합산실적,합산시평:합산시평,합산시평_raw:합산시평_raw,신인도환산:신인도환산,감점환산:감점환산,순신인도:순신인도,지분합_pct:지분합_pct,지분율OK:지분율OK,적격:적격,적격사유:적격사유,used:used,기술점수합계:기술점수합계,분담시평합산:분담시평합산,lh원점수:lh원점수},lh데이터,railData);
 }
@@ -9761,12 +9831,12 @@ function _pdfFieldRecommend(k,found){
   if(k==='투찰률'){
     var E5=Number(found?found.추정가격:0)||0;
     if(!E5)return null;
+    var _st=smallTierFor(기준,E5);if(_st)return TRIMDEC(_st.투찰률*100,3)*1; // 2026-12-23 10억 미만
     if(기준==='지자체'){
       var jijaTier=E5<LIMIT_30?1:E5<LIMIT_50?2:E5<LIMIT_100?3:4;
       return jijaTier>=4?81.995:(E5>=LIMIT_50?87.495:88.745);
     }
     if(기준==='LH')return E5>=LIMIT_50?87.5:88.75;
-    if(기준!=='한전'&&jodalSmallTier(기준,E5))return JODAL_SMALL_RATE*100; // 2026-12-23 조달청 10억 미만
     return E5>=LIMIT_50?87.495:88.745; // 조달청/인천공항/철도공단/도로공사/수자원공사/한전/미상 공통
   }
   return null;
@@ -12224,7 +12294,7 @@ function renderSlotRow(ci,si,r,calc,forceAllocOn){
     '></td>'+
     '<td><input type="text" inputmode="numeric" class="money" data-edit="'+ci+'-'+si+'-실적" value="'+FMT_NUM(r.실적||0)+'"'+(isDam?' disabled style="color:#9ca3af;background:#f3f4f6"':'')+' ></td>'+
     '<td'+_kHide+'><input type="text" inputmode="numeric" class="money" data-edit="'+ci+'-'+si+'-시평액" value="'+FMT_NUM(r.시평액||0)+'"'+(isDamSiPyeongLock?' disabled style="color:#9ca3af;background:#f3f4f6"':(grp==='포장'?' title="포장 업체의 시공능력평가액 — 분담시평 제한 판정에 사용"':''))+' ></td>'+
-    '<td data-cell="'+ci+'-'+si+'-max"'+(calc&&calc.시평지분면제?' style="color:#d1d5db" title="조달청 5억 미만: 시평 기반 최대지분율 제한 미적용"':calc&&calc.jijaTier===1?' style="color:#d1d5db" title="지자체 30억 미만: 최대지분율 제한 미적용"':(calc&&calc.isRail?' style="color:#d1d5db" title="철도공단: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isDoRo?' style="color:#d1d5db" title="도로공사: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isKEPCO?' style="color:#d1d5db" title="한전: 최대지분율 제한 미적용(지분율 계산에 시평 미평가)"':''))))+'>'+TRIMDEC(r.최대지분율_pct||0)+'%</td>'+
+    '<td data-cell="'+ci+'-'+si+'-max"'+(calc&&calc.시평지분면제?' style="color:#d1d5db" title="추정가격이 작아(조달청 5억·LH 7억 미만) 시평 기반 최대지분율 제한 미적용"':calc&&calc.jijaTier===1?' style="color:#d1d5db" title="지자체 30억 미만: 최대지분율 제한 미적용"':(calc&&calc.isRail?' style="color:#d1d5db" title="철도공단: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isDoRo?' style="color:#d1d5db" title="도로공사: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isKEPCO?' style="color:#d1d5db" title="한전: 최대지분율 제한 미적용(지분율 계산에 시평 미평가)"':''))))+'>'+TRIMDEC(r.최대지분율_pct||0)+'%</td>'+
     '<td><input type="number" class="pct '+(r.over?'over':(r.under?'under':(r.isRec?'isrec':'')))+'" step="0.01" min="0" max="100" data-edit="'+ci+'-'+si+'-지분율" value="'+(r.지분율||0)+'"></td>'+
     '<td data-cell="'+ci+'-'+si+'-환산실적">'+FMT_NUM(Math.round(r.지분환산실적))+'</td>'+
     '<td data-cell="'+ci+'-'+si+'-환산시평"'+_kHide+'>'+FMT_NUM(Math.round(r.지분환산시평))+'</td>'+
@@ -12557,7 +12627,7 @@ function updateSlotMath(ci){ return withLegacyDBIfNeeded(function(){
   var sf=card.querySelector('[data-scorefoot]');
   if(sf)sf.innerHTML=buildScoreFootHtml(calc,result);  // LH/철도 점수 상세(Func×지분율 합산 등)도 실시간 반영
   result.ROW.forEach(function(r,si){
-    var m=card.querySelector('[data-cell="'+ci+'-'+si+'-max"]');if(m){m.textContent=(r.최대지분율_pct||0).toFixed(1)+'%';var _grey=(calc&&calc.시평지분면제)||(calc&&calc.jijaTier===1)||(calc&&calc.isRail)||(calc&&calc.isDoRo)||(calc&&calc.isKEPCO);m.style.color=_grey?'#d1d5db':'';m.title=(calc&&calc.시평지분면제)?'조달청 5억 미만: 시평 기반 최대지분율 제한 미적용':(calc&&calc.jijaTier===1)?'지자체 30억 미만: 최대지분율 제한 미적용':((calc&&calc.isRail)?'철도공단: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isDoRo)?'도로공사: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isKEPCO)?'한전: 최대지분율 제한 미적용(실적비율 참고용)':'')));}
+    var m=card.querySelector('[data-cell="'+ci+'-'+si+'-max"]');if(m){m.textContent=(r.최대지분율_pct||0).toFixed(1)+'%';var _grey=(calc&&calc.시평지분면제)||(calc&&calc.jijaTier===1)||(calc&&calc.isRail)||(calc&&calc.isDoRo)||(calc&&calc.isKEPCO);m.style.color=_grey?'#d1d5db':'';m.title=(calc&&calc.시평지분면제)?'추정가격이 작아(조달청 5억·LH 7억 미만) 시평 기반 최대지분율 제한 미적용':(calc&&calc.jijaTier===1)?'지자체 30억 미만: 최대지분율 제한 미적용':((calc&&calc.isRail)?'철도공단: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isDoRo)?'도로공사: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isKEPCO)?'한전: 최대지분율 제한 미적용(실적비율 참고용)':'')));}
     var a1=card.querySelector('[data-cell="'+ci+'-'+si+'-환산실적"]');if(a1)a1.textContent=FMT_NUM(Math.round(r.지분환산실적));
     var a2=card.querySelector('[data-cell="'+ci+'-'+si+'-환산시평"]');if(a2)a2.textContent=FMT_NUM(Math.round(r.지분환산시평));
     var a3=card.querySelector('[data-cell="'+ci+'-'+si+'-신인도가점"]');if(a3)a3.textContent=FMT_REP(r.신인도가점);
@@ -12826,7 +12896,10 @@ function refreshBidStats(){
     _e7El.style.color='';
   }
   $('#o-50억').style.color=c.투찰률미달?'#dc2626':'';
-  if(c.isJija){
+  if(c.소액구간){
+    $('#o-50억').textContent=c.소액구간.label+' ('+(c.실적면제?'실적 평가 없음':(c.isJija?'추정가격 3년실적×':c.isLH?'공사예정금액×':'기초금액×')+TRIM3(c.isLH?c.lh배수:c.H6))+' / 투찰률 '+TRIMDEC(c.H7*100,3)+'%'+(c.접근성필요?' / 접근성 1점 확인':'')+')'+(c.투찰률미달?' ⚠ 89.745% 미만 — 가격점수 부족으로 탈락':'');
+    $('#o-50억-label').textContent=(c.적격기준방식||'조달청')+' 10억 미만';
+  } else if(c.isJija){
     var _jl=['','10~30억(5년실적×0.8)','30~50억(5년실적×0.8)','50억~100억(3년실적×1.7)','100억+(3년실적×1.8)'];
     $('#o-50억').textContent=c.jijaTier>0?('지자체 '+(_jl[c.jijaTier]||'')):'지자체(추정가격 확인)';
     if(c.isLH)$('#o-50억-label').textContent='LH 기준';
@@ -12840,9 +12913,6 @@ function refreshBidStats(){
   } else if(c.isKEPCO) {
     $('#o-50억').textContent=c.is10억?'예 (기초금액×1)':'아니오 (기초금액×0.5)';
     $('#o-50억-label').textContent='한전 기준(10억)';
-  } else if(c.소액구간) {
-    $('#o-50억').textContent=c.소액구간.label+' ('+(c.실적면제?'실적 평가 없음':'기초금액×'+TRIM3(c.H6))+' / 투찰률 '+TRIMDEC(c.H7*100,3)+'%)'+(c.투찰률미달?' ⚠ 89.745% 미만 — 가격점수 부족으로 탈락':'');
-    $('#o-50억-label').textContent='조달청 10억 미만';
   } else {
     $('#o-50억').textContent=c.is50억?'예 (배수2 / 87.495%)':'아니오 (배수1 / 88.745%)';
     if(!c.isJija&&!c.isLH)$('#o-50억-label').textContent='기준 구분';
@@ -15318,7 +15388,8 @@ function showLHComboPop(ci) {
   // 예정가격
   var 예정가격 = Math.floor(기초금액*D7);
   // 투찰율
-  var 투찰율 = is50억?0.87495:0.88745;
+  var _pp=적격기준_LH.parts(추정가격);
+  var 투찰율 = calc.소액구간?0.89745:is50억?0.87495:0.88745;
   // 투찰금액
   var 투찰금액;
   if(A값){투찰금액=Math.floor(((예정가격-A값)*투찰율+A값)/10)*10;}
@@ -15331,8 +15402,8 @@ function showLHComboPop(ci) {
   }
   // 필요실적
   var 전기비율=소방통신>0?Math.max(0,(추정가격-소방통신)/추정가격):1.0;
-  var lhMult=is50억?2:1;
-  var 필요실적=기초금액*lhMult*전기비율;
+  var lhMult=calc.lh배수;
+  var 필요실적=Math.round(추정가격*1.1)*lhMult*전기비율;
 
   // 슬롯 데이터 (품질점수 기본 85)
   var slots=combo.slots.filter(function(s){return (s.업체명||'').trim();});
@@ -15348,7 +15419,7 @@ function showLHComboPop(ci) {
   // 이 팝업에서 더 이상 게이트로 쓰지 않음 — 필요시 slots.reduce(raw 시평액 합)으로 별도 확인할 것.
   var 합산시평=slots.reduce(function(a,s){var f=(Number(s.지분율)||0)/100;return a+(Number(s.시평액)||0)*f;},0);
   var 합산지분=slots.reduce(function(a,s){return a+(Number(s.지분율)||0);},0);
-  if(합산시평<추정가격)warn.push('⚠ 합산시평('+FN(합산시평)+') < 추정가격 → 시평 미달');
+  if(!calc.시평지분면제&&합산시평<추정가격)warn.push('⚠ 합산시평('+FN(합산시평)+') < 추정가격 → 시평 미달');
   if(!순공사원가)warn.push('ℹ 순공사원가 미입력 → 하한가 미적용');
   if(Math.abs(합산지분-100)>0.5)warn.push('⚠ 지분합 '+TRIMDEC(합산지분)+'% ≠ 100%');
 
@@ -15379,7 +15450,7 @@ function showLHComboPop(ci) {
     '<div style="background:#fff;border-radius:12px;width:min(820px,96vw);max-height:90vh;overflow-y:auto;box-shadow:0 20px 60px rgba(0,0,0,0.3)">'+
     // 헤더
     '<div style="padding:12px 18px;background:#7c3aed;border-radius:12px 12px 0 0;display:flex;justify-content:space-between;align-items:center">'+
-      '<div style="color:#fff;font-weight:700;font-size:15px">LH 점수계산 — 조합 #'+(ci+1)+(is50억?' (50억↑ 별표2)':' (100억+ 별표3)')+'</div>'+
+      '<div style="color:#fff;font-weight:700;font-size:15px">LH 점수계산 — 조합 #'+(ci+1)+' ('+_pp.표+')'+'</div>'+
       '<button id="lhpop-close" style="background:rgba(255,255,255,0.2);border:none;color:#fff;border-radius:6px;padding:4px 10px;cursor:pointer;font-size:14px">✕</button>'+
     '</div>'+
     '<div style="padding:14px 18px">'+
@@ -15453,7 +15524,7 @@ function showLHComboPop(ci) {
     if(품질합셀)품질합셀.textContent=품질가중합.toFixed(3)+' → '+
       (품질가중합>=90?5:품질가중합>=88?3:품질가중합>=85?2:품질가중합>=83?1.5:품질가중합>=80?1:0)+'pt';
 
-    var r=적격기준_LH.popupScore(slots,품질가중합,필요실적,예정가격,A값,투찰금액,is50억);
+    var r=적격기준_LH.popupScore(slots,품질가중합,필요실적,예정가격,A값,투찰금액,is50억,추정가격);
 
     var 실적합셀=document.getElementById('lhpop-실적합계');
     if(실적합셀)실적합셀.textContent=FN(r.지분환산실적);
@@ -15473,13 +15544,13 @@ function showLHComboPop(ci) {
     var scoreHTML=
     '<div style="display:flex;gap:14px;flex-wrap:wrap">'+
     '<div style="flex:1;min-width:250px"><table style="width:100%;border-collapse:collapse">'+
-      sec('▸ 시공경험 (만점 15점)','#065f46')+
-      row('필요실적',FN(필요실적),'기초금액×'+lhMult+(전기비율<1?' ×'+Math.round(전기비율*100)+'%':''))+
+      sec('▸ 시공경험 (만점 '+_pp.시공+'점)','#065f46')+
+      row('필요실적',FN(필요실적),'추정가격×1.1×'+lhMult+(전기비율<1?' ×'+Math.round(전기비율*100)+'%':''))+
       row('지분환산실적합산',FN(r.지분환산실적))+
       row('실적계수',r.실적계수.toFixed(4),'→ '+FIX3(r.실적점수)+'pt')+
       row('품질 가중합산',품질가중합.toFixed(3),'→ '+r.품질득점+'pt',true)+
       row('시공경험 득점',FIX3(r.시공경험점수)+' pt',undefined,true)+
-      sec('▸ 경영상태 (만점 15점)','#1d4ed8')+
+      sec('▸ 경영상태 (만점 '+_pp.경영+'점)','#1d4ed8')+
       row('경영상태',FIX3(r.합산경영)+' pt','만점 처리',true)+
       sec('▸ 신인도 (+1.5~-3.0점)','#92400e')+
       row('합산순신인도',TRIM3(r.합산신인도))+
@@ -15489,7 +15560,7 @@ function showLHComboPop(ci) {
       row('수행능력 합계',FIX3(r.수행능력합)+' pt',undefined,true)
     +'</table></div>'+
     '<div style="flex:1;min-width:250px"><table style="width:100%;border-collapse:collapse">'+
-      sec('▸ 입찰가격 (상한 '+(is50억?50:70)+'pt)','#374151')+
+      sec('▸ 입찰가격 (상한 '+_pp.mBase+'pt)','#374151')+
       row('투찰율',((투찰율*100).toFixed(3))+'%')+
       row('투찰금액',FN(투찰금액)+(하한가?' ★하한가':''))+
       row('비율(D48)',r.ratio_r.toFixed(4),'(투찰-A)÷(예정-A)')+

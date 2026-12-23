@@ -64,7 +64,7 @@ test('영업기간은 3억~10억에만 반영', () => {
   setup('조달청', 2e8, [c]); assert.equal(solo().감점, 0);
 });
 test('신용평가: 별표10 ×배점/35, 소수 첫째자리', () => {
-  const s = (i, g) => ev(`jodalSmallCreditScore(JODAL_SMALL_TIERS[${i}],'${g}')`);
+  const s = (i, g) => ev(`smallCreditScore(SMALL_TIERS['조달청'][${i}],'${g}')`);
   assert.deepEqual(['BB0', 'BB-', 'B0', 'CCC'].map((g) => s(0, g)), [15, 14.6, 14.3, 12.9]);
   assert.deepEqual(['BB0', 'BB-', 'B0', 'CCC'].map((g) => s(1, g)), [5, 4.9, 4.8, 4.3]);
   assert.deepEqual(['BB0', 'BB-', 'B0', 'CCC'].map((g) => s(2, g)), [10, 9.7, 9.5, 8.6]);
@@ -80,15 +80,15 @@ test('최대지분율(시평): 5억 미만은 제한 없음, 5억 이상은 유�
   setup('조달청', 499999999, cos); assert.equal(ev(two + '.적격'), true);
   setup('조달청', 5e8, cos); assert.match(ev(two + '.적격사유'), /최대지분율/);
 });
-test('다른 기관·지자체·한전은 변경 없음', () => {
-  for (const o of ['LH', '도로공사', '수자원공사', '철도공단', '지자체', '한전', '국방부']) { setup(o, 5e8); assert.equal(calc().key, null, o); }
+test('도로·수자원·철도·한전·국방부는 변경 없음', () => {
+  for (const o of ['도로공사', '수자원공사', '철도공단', '한전', '국방부']) { setup(o, 5e8); assert.equal(calc().key, null, o); }
   setup('도로공사', 5e8); assert.equal(calc().H7, 0.88745); assert.equal(calc().H6, 1);
 });
 test('조달청 기준을 쓰는 발주처(인천공항 등)는 같이 적용, 분석창 추천 투찰률도 일치', () => {
   setup('인천공항', 5e8); assert.equal(calc().key, '7B');
   assert.ok(Math.abs(ev(`_pdfFieldRecommend('투찰률',{적격기준:'조달청',추정가격:500000000})`) - 89.745) < 1e-9);
   assert.equal(ev(`_pdfFieldRecommend('투찰률',{적격기준:'조달청',추정가격:2000000000})`), 88.745);
-  assert.equal(ev(`_pdfFieldRecommend('투찰률',{적격기준:'지자체',추정가격:500000000})`), 88.745);
+  assert.equal(ev(`_pdfFieldRecommend('투찰률',{적격기준:'도로공사',추정가격:500000000})`), 88.745);
 });
 test('8천만 미만: 단독가능 판정·한줄요약', () => {
   setup('조달청', 5e7, [co({ 실적5: 0 })]);
