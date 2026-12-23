@@ -27,8 +27,6 @@
 })();
 </script>
 <title>입찰 적격심사 도구 v6.24</title>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
-<script src="https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js"></script>
 <!-- SECTION: CSS-스타일 -->
 <style>
 :root{--bg:#f5f6f8;--panel:#fff;--border:#e3e6ec;--text:#1f2937;--muted:#6b7280;--primary:#2563eb;--primary-d:#1d4ed8;--ok:#16a34a;--warn:#d97706;--bad:#dc2626;--top-sticky-h:60px}
@@ -759,11 +757,6 @@ const FMT_REP=function(x){return TRIM3(ROUND3(x));};
 const TRIMDEC=function(x,d){d=(d==null)?2:d;var f=Math.pow(10,d);var r=Math.round((Number(x)||0)*f)/f;if(Object.is(r,-0))r=0;var s=r.toFixed(d);if(s.indexOf('.')>=0)s=s.replace(/0+$/,'').replace(/\.$/,'');return s;};
 // 한글 폼 글자수 제한의 관용적 "바이트" 계산(EUC-KR 관례: 한글/전각문자 등 비ASCII 1글자=2byte, 영문/숫자/기호(ASCII)=1byte).
 // 실제 UTF-8 바이트 수(한글 3byte)와는 다르므로 주의 — "40byte=한글 20자 또는 영문 40자" 같은 실무 표기와 맞추기 위한 계산 방식.
-function koreanByteLength(str){
-  str=String(str||'');var len=0;
-  for(var i=0;i<str.length;i++)len+=(str.charCodeAt(i)>127)?2:1;
-  return len;
-}
 function truncateByBytes(str,maxBytes){
   str=String(str||'');var out='',len=0;
   for(var i=0;i<str.length;i++){
@@ -789,6 +782,55 @@ const isComplexGongjong=function(g){return g==='복합(전기+통신)'||g==='복
 // 2026-10-22: 슬롯 유형 '분담' 폐지 — 복합공종의 부공종 슬롯 grp는 공종에 따라 '통신'/'소방'/'포장' 중 하나(화면 라벨은 모두 '복합').
 // 통신/소방은 업체DB 선택형, 포장은 업체DB에 업종이 없어 업체명 직접입력형. 이 세 grp는 적격계산(주공종)에서 제외된다.
 const damGrpForGongjong=function(g){g=normGongjong(g);return g==='복합(전기+통신)'?'통신':g==='복합(전기+소방)'?'소방':g==='복합(전기+포장)'?'포장':null;};
+// ████ SECTION: 공통 — 오류 기록 / 엑셀 라이브러리 지연 로드 (2026-12-23) ████
+// 오류 기록: 화면에 알리지 않고 넘어가는 오류를 이 기기에만 최근 50건 남긴다(동기화 대상 아님). 설정 > 백업 탭에서 확인.
+var ERR_LOG_KEY='biddon_err_log',ERR_LOG_MAX=50;
+function errLogList(){try{var a=JSON.parse(localStorage.getItem(ERR_LOG_KEY)||'[]');return Array.isArray(a)?a:[];}catch(_){return[];}}
+function logErr(where,e){
+  try{
+    var msg=String((e&&e.message)||e||'').slice(0,300);
+    console.warn('['+where+']',e);
+    var a=errLogList(),hit=null;
+    for(var i=0;i<a.length;i++)if(a[i].w===where&&a[i].m===msg){hit=a.splice(i,1)[0];break;}
+    a.unshift({w:where,m:msg,at:new Date().toISOString(),n:((hit&&hit.n)||0)+1});
+    localStorage.setItem(ERR_LOG_KEY,JSON.stringify(a.slice(0,ERR_LOG_MAX)));
+  }catch(_){}
+}
+window.addEventListener('error',function(ev){if(ev&&ev.message)logErr('화면 오류 '+(ev.lineno?ev.lineno+'행':''),ev.error||ev.message);});
+window.addEventListener('unhandledrejection',function(ev){logErr('비동기 오류',ev&&ev.reason);});
+function errLogHTML(){
+  var a=errLogList();
+  return '<div style="display:flex;align-items:center;gap:10px"><b style="font-size:13px;color:#1e293b">⚠ 오류 기록 ('+a.length+')</b>'+
+    (a.length?'<button type="button" class="btn btn-sm btn-ghost" id="err-log-clear">지우기</button>':'')+'</div>'+
+    '<div style="font-size:11px;color:#6b7280;margin:4px 0 6px">화면에 표시되지 않고 넘어간 오류입니다. 이 기기에만 최근 '+ERR_LOG_MAX+'종까지 저장됩니다.</div>'+
+    (a.length?'<div style="max-height:180px;overflow:auto;font-size:11px;line-height:1.6">'+a.map(function(x){return '<div style="border-top:1px solid #e5e7eb;padding:3px 0"><span style="color:#6b7280">'+esc(new Date(x.at).toLocaleString('ko-KR'))+'</span> <b>'+esc(x.w)+'</b>'+(x.n>1?' ×'+Number(x.n):'')+'<br>'+esc(x.m)+'</div>';}).join('')+'</div>':'<div style="font-size:11px;color:#9ca3af">기록 없음</div>');
+}
+function renderErrLog(){
+  var el=document.getElementById('err-log');if(!el)return;
+  el.innerHTML=errLogHTML();
+  var c=document.getElementById('err-log-clear');if(c)c.onclick=function(){try{localStorage.removeItem(ERR_LOG_KEY);}catch(_){}renderErrLog();};
+}
+// 엑셀 라이브러리: 엑셀을 가져오거나 저장할 때 처음 한 번만 받는다. integrity 값과 다르면(변조) 브라우저가 실행을 막는다.
+var EXCEL_LIBS={
+  XLSX:{src:'https://cdn.sheetjs.com/xlsx-0.20.3/package/dist/xlsx.full.min.js',sri:'sha384-EnyY0/GSHQGSxSgMwaIPzSESbqoOLSexfnSMN2AP+39Ckmn92stwABZynq1JyzdT'},
+  ExcelJS:{src:'https://cdnjs.cloudflare.com/ajax/libs/exceljs/4.4.0/exceljs.min.js',sri:'sha384-Pqp51FUN2/qzfxZxBCtF0stpc9ONI6MYZpVqmo8m20SoaQCzf+arZvACkLkirlPz'}
+};
+// 준비돼 있으면 false(그대로 진행). 아니면 받은 뒤 again()을 실행하고 true(호출한 쪽은 바로 return).
+function needLib(name,again){
+  if(typeof window[name]!=='undefined')return false;
+  var L=EXCEL_LIBS[name];
+  if(!L.wait)L.wait=new Promise(function(ok,no){
+    var s=document.createElement('script');s.src=L.src;s.integrity=L.sri;s.crossOrigin='anonymous';
+    s.onload=function(){typeof window[name]!=='undefined'?ok():no(new Error(name+' 초기화 실패'));};
+    s.onerror=function(){s.remove();no(new Error(name+' 다운로드 실패 또는 파일 검증 불일치'));};
+    document.head.appendChild(s);
+  }).catch(function(e){L.wait=null;throw e;});
+  toast('엑셀 기능을 준비하는 중입니다…');
+  L.wait.then(function(){
+    try{again();}catch(e){logErr('엑셀 처리',e);toast('엑셀 처리 오류: '+e.message,'bad');}
+  },function(e){logErr('엑셀 라이브러리',e);toast('엑셀 라이브러리를 받지 못했습니다 — 네트워크를 확인하세요','bad');});
+  return true;
+}
 const isDamGrp=function(g){return g==='통신'||g==='소방'||g==='포장';};
 // 부공종 슬롯 업체명 앞에 과거 방식으로 붙어있던 "(포장)"/"(분담)" 등 접두사 제거(표시용)
 const stripDamPrefix=function(nm){return String(nm||'').replace(/^\((?:포장|분담|통신|소방)\)\s*/,'').trim();};
@@ -992,7 +1034,7 @@ const GIST_WORKER_URL = 'https://bidgist.aw-82b.workers.dev';
 // 키가 틀리면 Worker가 401을 돌려주며, 그때 저장된 키를 지우고 다시 묻는다.
 const SYNC_KEY_STORE='jodal_sync_key_v1';
 function getSyncKey(){try{return localStorage.getItem(SYNC_KEY_STORE)||'';}catch(e){return '';}}
-function setSyncKey(v){try{if(v)localStorage.setItem(SYNC_KEY_STORE,v);else localStorage.removeItem(SYNC_KEY_STORE);}catch(e){}}
+function setSyncKey(v){try{if(v)localStorage.setItem(SYNC_KEY_STORE,v);else localStorage.removeItem(SYNC_KEY_STORE);}catch(e){logErr('setSyncKey',e);}}
 function syncHeaders(extra){var h=Object.assign({},extra||{});h['X-App-Key']=getSyncKey();return h;}
 var _syncKeyAsking=null;
 // 동기화 비밀번호 입력창. 입력하면 저장 후 값 반환, [나중에]는 '' 반환(이번 실행 동안 다시 묻지 않음).
@@ -1054,7 +1096,7 @@ function _syncHashOfObj(o){
   return _fnvHash(parts.join('\u0001'));
 }
 function _localStoreHash(){try{var raw=localStorage.getItem(STORE_KEY);return raw?_syncHashOfObj(JSON.parse(raw)):'';}catch(e){return '';}}
-function _recordSyncedHash(){try{var h=_localStoreHash();if(h)localStorage.setItem(GIST_SYNCED_HASH_KEY,JSON.stringify({h:h,at:new Date().toISOString()}));}catch(e){}}
+function _recordSyncedHash(){try{var h=_localStoreHash();if(h)localStorage.setItem(GIST_SYNCED_HASH_KEY,JSON.stringify({h:h,at:new Date().toISOString()}));}catch(e){logErr('_recordSyncedHash',e);}}
 // 클라우드와 맞춘 뒤 로컬이 바뀌었으면 {syncedAt,lastSave} 반환, 아니면 null. 기준 지문이 없으면(이번 배포 후 첫 실행) null → 기존처럼 Pull.
 function getUnsyncedLocalChange(){
   try{
@@ -1178,7 +1220,7 @@ function gistApplyData(obj){
   if(obj.bidScreensByUser&&typeof obj.bidScreensByUser==='object')state.bidScreensByUser=obj.bidScreensByUser;
   if(obj.extApps&&typeof obj.extApps==='object')state.extApps=obj.extApps; // 2026-08-14: 외부앱도 다른 필드와 동일하게 pull 적용
   if(Array.isArray(obj.cancelledBids))state.cancelledBids=obj.cancelledBids; // 2026-10-16 취소공고
-  try{pruneCancelledBids();}catch(e){}
+  try{pruneCancelledBids();}catch(e){logErr('gistApplyData',e);}
   try{applyRemoteComboHist(obj);}catch(e){console.warn('협정 기록 병합 실패',e);} // 2026-12-11 협정 기록: 덮어쓰지 않고 합침
   if(obj.usageGuide&&typeof obj.usageGuide==='object'&&obj.usageGuide.html)state.usageGuide=obj.usageGuide; // 2026-09-08: 사용법 문서도 다른 기기에서 업로드한 최신본으로 pull 적용
   (function(){var _s=getSession();if(_s)loadBidScreensForUser(_s.id);})();
@@ -1266,7 +1308,7 @@ async function gistPushNow(opts){
     });
     if(r.status===401){_gistDirty=true;setSyncKey('');gistStatus('err','동기화 비밀번호 오류');askSyncKey('동기화 비밀번호가 맞지 않아 Push하지 못했습니다. 입력 후 ☁ 버튼의 [수동 Push]로 다시 올리세요.');return;}
     if(!r.ok){_gistDirty=true;gistStatus('err','Push '+r.status);return;} // 2026-11-11: 실패 시 dirty 복구 → 다음 주기에 재시도(예전엔 플래그가 꺼진 채 남아 다음 수정 전까지 Push 안 됨)
-    try{localStorage.setItem(GIST_LAST_PUSH_KEY,formatGistPushTs(new Date()));}catch(e){}
+    try{localStorage.setItem(GIST_LAST_PUSH_KEY,formatGistPushTs(new Date()));}catch(e){logErr('gistPushNow',e);}
     window._gistLastPushOk=true;
     if(!_gistDirty){writeLocalState();_recordSyncedHash();} // 2026-11-11: 올린 내용 = 로컬 → 동기화 지문 기록
     gistStatus('ok','☁ Push 완료');
@@ -1322,7 +1364,7 @@ function openGistModal(){
   try{
     var _si=getSyncPayloadInfo(),_sc=_si.ratio>=SYNC_DANGER_RATIO?'#dc2626':_si.ratio>=SYNC_WARN_RATIO?'#d97706':'#059669';
     document.getElementById('gist-size-line').innerHTML='동기화 데이터 <b style="color:'+_sc+'">'+_kb(_si.total)+'</b> / 약 '+_kb(SYNC_LIMIT_BYTES)+' ('+Math.round(_si.ratio*100)+'%)';
-  }catch(e){}
+  }catch(e){logErr('msg',e);}
   document.getElementById('gist-btn-size').onclick=function(){bk.remove();showSyncSizeModal();};
   var _gistIntervalSel=document.getElementById('gist-interval-select');
   if(_gistIntervalSel)_gistIntervalSel.onchange=function(){
@@ -1357,7 +1399,7 @@ function getBackupSettings(){
   }catch(e){return{autoOnLaunch:false,intervalMin:0,folderName:'',lastBackup:''};}
 }
 function saveBackupSettings(bs){
-  try{localStorage.setItem(BACKUP_SETTINGS_KEY,JSON.stringify(bs));}catch(e){}
+  try{localStorage.setItem(BACKUP_SETTINGS_KEY,JSON.stringify(bs));}catch(e){logErr('saveBackupSettings',e);}
 }
 // ████ SECTION: 외부앱 통합 (설정 > 외부앱 탭에서 등록한 HTML을 iframe으로 통합) ████
 // 슬롯1은 기본적으로 "투찰금액산출" 탭(#analyzer-iframe)에 연결된다. 슬롯2는 별도 탭(#analyzer-iframe2)이며 기본값 없음.
@@ -1380,7 +1422,7 @@ function getExtApps(){
           save();
         }
       }
-    }catch(e){}
+    }catch(e){logErr('getExtApps',e);}
   }
   var ea=state.extApps||{};
   return{
@@ -1445,19 +1487,6 @@ function refreshExtAppNav(){
   }
 }
 // 파일(File 객체)을 읽어 base64로 인코딩(바이너리 안전, ArrayBuffer 경유)
-function readFileAsBase64(file,cb,errcb){
-  var reader=new FileReader();
-  reader.onload=function(e){
-    try{
-      var bytes=new Uint8Array(e.target.result);
-      var binary='';var chunk=0x8000;
-      for(var i=0;i<bytes.length;i+=chunk){binary+=String.fromCharCode.apply(null,bytes.subarray(i,i+chunk));}
-      cb(btoa(binary));
-    }catch(err){if(errcb)errcb(err);}
-  };
-  reader.onerror=function(){if(errcb)errcb(new Error('파일 읽기 오류'));};
-  reader.readAsArrayBuffer(file);
-}
 // 2026-08-14: 외부앱 등록 시 Gist Push 페이로드 절감을 위해 gzip 압축 후 base64 저장.
 // 브라우저 내장 CompressionStream/DecompressionStream 사용(외부 라이브러리 불필요, Chrome/Edge 등 지원).
 // 미지원 브라우저에서는 압축 없이 저장하고 cb(base64, false)로 알려줌(정상 동작은 유지됨).
@@ -1632,7 +1661,7 @@ async function restoreBackupHandle(){
   try{
     var handle=await backupIdbGet();
     if(handle)backupDirHandle=handle;
-  }catch(e){}
+  }catch(e){logErr('restoreBackupHandle',e);}
 }
 // 2026-08-31: 백업 폴더에 현재 배포본(index.html) 사본도 같이 저장(오프라인 응급용).
 // - 백업이 도는 시점은 항상 온라인이므로 location.href를 다시 fetch해서 지금 실행 중인 버전 그대로를 받아옴.
@@ -1719,7 +1748,7 @@ async function doBackupNow(silent,allowRequest,source){
     saveOfflineHtmlSnapshot(backupDirHandle); // 실패해도 위 데이터 백업 성공에는 영향 없음(별도 try/catch)
     // 2026-12-12 협정 기록 보관 대기분을 별도 파일로 저장(실패해도 데이터 백업 성공에는 영향 없음, 대기분은 다음 백업 때 재시도)
     var _chArc=0;try{_chArc=await writeComboHistArchiveFile(backupDirHandle,stamp);}catch(eA){console.warn('협정 기록 보관 파일 저장 실패',eA);}
-    if(_chArc){try{renderComboHistPanel();}catch(e){}}
+    if(_chArc){try{renderComboHistPanel();}catch(e){logErr('doBackupNow',e);}}
     if(!silent)toast('백업 완료: '+fname+(_chArc?' + 협정기록 보관 '+_chArc+'건':''),'ok');
     renderBackupPanel();
     return true;
@@ -1775,7 +1804,7 @@ function renderBackupPanel(){
 function restoreStateFromBackupObj(obj){
   migrateV1(obj);migrateV2(obj);migrateV3(obj);migrateV4(obj);
   migrateV5(obj);migrateV6(obj);migrateV7(obj);migrateV8(obj);migrateV9(obj);migrateV10(obj);migrateV11(obj);migrateV12(obj);migrateV13(obj);
-  if(Array.isArray(obj.cancelledBids)){state.cancelledBids=obj.cancelledBids;try{pruneCancelledBids();}catch(e){}} // 2026-10-16 취소공고
+  if(Array.isArray(obj.cancelledBids)){state.cancelledBids=obj.cancelledBids;try{pruneCancelledBids();}catch(e){logErr('restoreStateFromBackupObj',e);}} // 2026-10-16 취소공고
   if(Array.isArray(obj.comboHistory)){state.comboHistory=mergeComboHistLists(state.comboHistory,obj.comboHistory);} // 2026-12-11 협정 기록: 백업 복원 시에도 지우지 않고 합침
   if(obj.db)state.db=obj.db;
   normalizeCompanyGroups(state.db);
@@ -1860,7 +1889,7 @@ function restoreFromBackupFile(file){
 // 예전에는 실패해도 화면에 표시가 없어 새로고침하면 변경이 사라질 수 있었음.
 function writeLocalState(){
   try{localStorage.setItem(STORE_KEY,JSON.stringify(state));}
-  catch(e){console.warn('로컬 저장 실패',e);try{showLocalSaveFail(e);}catch(e2){}return false;}
+  catch(e){console.warn('로컬 저장 실패',e);try{showLocalSaveFail(e);}catch(e2){logErr('writeLocalState',e2);}return false;}
   var bar=document.getElementById('local-save-fail');if(bar)bar.remove();
   window._localSaveFailHideUntil=0;
   return true;
@@ -1885,8 +1914,8 @@ function save(){
   try{
     syncActiveBidScreen();
     persistCurrentUserBidScreens();
-    try{stampTempCompanyUsage();}catch(e2){}
-    if(writeLocalState()){try{localStorage.setItem(LAST_LOCAL_SAVE_KEY,new Date().toISOString());}catch(e3){}}
+    try{stampTempCompanyUsage();}catch(e2){logErr('save',e2);}
+    if(writeLocalState()){try{localStorage.setItem(LAST_LOCAL_SAVE_KEY,new Date().toISOString());}catch(e3){logErr('save',e3);}}
   }catch(e){console.warn(e);}
   _gistDirty=true;
 }
@@ -1950,7 +1979,7 @@ function load(){
     if(obj.bidScreensByUser&&typeof obj.bidScreensByUser==='object')state.bidScreensByUser=obj.bidScreensByUser;
     if(obj.extApps&&typeof obj.extApps==='object')state.extApps=obj.extApps; // 2026-08-14: 로컬 재로드 시에도 외부앱 유지
     if(Array.isArray(obj.cancelledBids))state.cancelledBids=obj.cancelledBids; // 2026-10-16 취소공고
-    try{pruneCancelledBids();}catch(e){}
+    try{pruneCancelledBids();}catch(e){logErr('load',e);}
     if(Array.isArray(obj.comboHistory))state.comboHistory=obj.comboHistory; // 2026-12-11 협정 기록
     if(obj.usageGuide&&typeof obj.usageGuide==='object'&&obj.usageGuide.html)state.usageGuide=obj.usageGuide; // 2026-09-08: 로컬 재로드 시에도 업로드한 사용법 문서 유지
     var _s=getSession();
@@ -2706,12 +2735,6 @@ function railPerfScore(합산실적,t){
 // 입찰가격평가 평점 (별표3 3.입찰가격평가): ratio=예상투찰금액/예정가격
 // 2026-09-02: 예비가격을 알 수 없는 사전 판정에서는 이 공식 대신 tier.가격cap점수로 보수적 고정하기로
 // 변경(calcSlot 철도 분기·railSoloScore 둘 다 호출부 삭제) — 함수 자체는 참고용으로 남겨둠(현재 미사용).
-function railPriceScore(tier,ratio){
-  if(!tier||ratio==null||isNaN(ratio))return 0;
-  if(ratio>=tier.가격cap비율)return tier.가격cap점수;
-  var pt=tier.가격배점-tier.가격계수*Math.abs(0.9-ratio)*100;
-  return Math.max(0,Math.min(tier.가격배점,pt));
-}
 // 철도공단 100점 배점제(별표3, 추정가격 3억~100억) 구간에서 업체 1개사가 100% 지분율로 단독 참여할 때
 // 실제 95점 이상을 받을 수 있는지 시뮬레이션. 기술점수(경력기술자·철도기술점수DB 매칭값)를 반영하지 않으면
 // Func 미입력 업체도 "단독가능"으로 잘못 표시되는 문제가 있어 추가함. 2026-08-13
@@ -2873,7 +2896,7 @@ function getRailTechStaleAlerts(){
       if(e.경과확인일&&!railTechStaleSince(e.경과확인일))return;
       out.push({id:e.id,업체명:e.업체명,수정일:e.수정일});
     });
-  }catch(err){}
+  }catch(err){logErr('getRailTechStaleAlerts',err);}
   return out;
 }
 function railTechMetaHtml(entry){
@@ -3006,7 +3029,7 @@ function _railTechDateStr(){
   return d.getFullYear()+p(d.getMonth()+1)+p(d.getDate());
 }
 function exportRailTechXlsx(entries,fname){
-  if(typeof ExcelJS==='undefined'){toast('엑셀 생성 라이브러리(ExcelJS) 로드 실패 — 네트워크를 확인하세요','err');return;}
+  if(needLib('ExcelJS',function(){exportRailTechXlsx(entries,fname);}))return;
   if(!entries||!entries.length){toast('저장할 업체가 없습니다','bad');return;}
   var wb=new ExcelJS.Workbook();
   wb.calcProperties={fullCalcOnLoad:true};
@@ -5506,7 +5529,7 @@ function getBidMemoAlerts(){
         out.push({screenIndex:i,공고명:(b.공고명||scr.name||'(제목없음)'),일시:b.협정메세지알람일시,memo:b.협정메세지||''});
       }
     });
-  }catch(e){}
+  }catch(e){logErr('getBidMemoAlerts',e);}
   return out;
 }
 // 2026-09-14: "기초금액 확인 자동 알람" — 협정마감일이 임박했는데 기초금액/A값이 아직 입력되지 않은
@@ -5540,7 +5563,7 @@ function getBaseAmountAlerts(){
       if(!due)return;
       out.push({screenIndex:i,공고명:(b.공고명||scr.name||'(제목없음)'),협정마감일:b.협정마감일_YMD,diffDays:diffDays});
     });
-  }catch(e){}
+  }catch(e){logErr('getBaseAmountAlerts',e);}
   return out;
 }
 // ████ 투찰확인 알람 (2026-11-05) ████
@@ -5621,7 +5644,7 @@ function getBidCheckAlerts(){
       var _mdTxt=(d.getMonth()+1)+'/'+d.getDate();
       out.push({screenIndex:i,공고명:(b.공고명||scr.name||'(제목없음)'),공고번호:String(b.공고번호||'').trim(),협정마감일:b.협정마감일_YMD,마감표시:_mdTxt,phase:phase,reps:getBidCheckJeokReps(scr)});
     });
-  }catch(e){}
+  }catch(e){logErr('getBidCheckAlerts',e);}
   return out;
 }
 // 2026-10-01: "산출 알람" — 업체등록 모달의 메모 옆 [산출] 체크 업체(c.산출알람on)가 대표사로 조합된 공고는
@@ -5666,7 +5689,7 @@ function getCalcAlarmAlerts(){
         }
       });
     });
-  }catch(e){}
+  }catch(e){logErr('getCalcAlarmAlerts',e);}
   return out;
 }
 function expiryWarnHTML(c){
@@ -5705,7 +5728,7 @@ function addCancelledBidFromCurrent(){
   catch(e){console.warn('취소공고 TXT 생성 실패',e);txt=buildBidMsgHeader(state.bid)||'';}
   finally{window.__CT_RETURN_ONLY=false;}
   if(!Array.isArray(state.cancelledBids))state.cancelledBids=[];
-  var _s=null;try{_s=getSession();}catch(e){}
+  var _s=null;try{_s=getSession();}catch(e){logErr('addCancelledBidFromCurrent',e);}
   state.cancelledBids.unshift({
     id:'cb'+Date.now().toString(36)+Math.random().toString(36).slice(2,6),
     cancelledAt:new Date().toISOString(),
@@ -5718,7 +5741,7 @@ function addCancelledBidFromCurrent(){
     combos:JSON.parse(JSON.stringify((state.combos||[]).filter(function(c){return c&&c.slots&&c.slots.some(function(sl){return sl&&String(sl.업체명||'').trim()!=='';});})))
   });
   pruneCancelledBids();
-  try{markComboHistResult(state.combos,'취소');}catch(e){} // 2026-12-11 협정 기록: 이 공고에서 전송한 조합 기록은 결과 '취소'
+  try{markComboHistResult(state.combos,'취소');}catch(e){logErr('addCancelledBidFromCurrent',e);} // 2026-12-11 협정 기록: 이 공고에서 전송한 조합 기록은 결과 '취소'
   return true;
 }
 function _fmtCancelTs(iso){
@@ -5770,7 +5793,7 @@ function showCancelledBidsModal(){
     tr.querySelector('.cb-del').onclick=function(){
       if(!confirm('이 취소공고를 삭제할까요?\n'+((item&&item.공고명)||'')))return;
       state.cancelledBids=(state.cancelledBids||[]).filter(function(x){return x.id!==id;});
-      save();try{gistPushNow();}catch(e){}
+      save();try{gistPushNow();}catch(e){logErr('showCancelledBidsModal',e);}
       showCancelledBidsModal();
       toast('삭제했습니다','ok');
     };
@@ -6038,7 +6061,7 @@ function getSyncPayloadInfo(){
       accounts++;
       if(sess&&uid===sess.id)myScreens=n;else otherScreens+=n;
     });
-  }catch(e){}
+  }catch(e){logErr('getSyncPayloadInfo',e);}
   return{total:total,parts:parts,ratio:total/SYNC_LIMIT_BYTES,dbCount:(state.db||[]).length,
     tempCount:(state.db||[]).filter(function(c){return c&&c.is임시;}).length,myScreens:myScreens,otherScreens:otherScreens,accounts:accounts};
 }
@@ -6093,7 +6116,7 @@ function checkSyncSizeOnBoot(){
       try{localStorage.setItem('jodal_sync_warn_day',today);}catch(e){}
       showSyncSizeModal();
     })();
-  }catch(e){}
+  }catch(e){logErr('checkSyncSizeOnBoot',e);}
 }
 // ████ SECTION: 1회성(임시) 업체 — 90일 미사용 시 삭제/유지 확인 알림 (2026-10-06) ████
 // - 업체 레코드 필드: is임시(분류), 임시지정일(체크한 날), 최근조합일(마지막으로 조합 슬롯에 들어 있던 날), 임시확인일("유지" 선택한 날)
@@ -6150,7 +6173,7 @@ function getTempCompanyAlerts(){
       if(days>=TEMP_COMPANY_IDLE_DAYS)out.push({업체명:c.업체명,지역:c.지역||'',base:base,days:days,최근조합일:c.최근조합일||''});
     });
     out.sort(function(a,b){return b.days-a.days;});
-  }catch(e){}
+  }catch(e){logErr('getTempCompanyAlerts',e);}
   return out;
 }
 function tempBadgeHTML(c){
@@ -6214,7 +6237,7 @@ function checkTempCompanyAlertOnBoot(){
       if(MODAL_ROOT.innerHTML.trim()){if(tries++<900)setTimeout(tryShow,2000);return;}
       showTempCompanyModal();
     })();
-  }catch(e){}
+  }catch(e){logErr('checkTempCompanyAlertOnBoot',e);}
 }
 function checkExpiryAlertsOnBoot(){
   if(window.__VIEW_ONLY)return; // 2026-10-06 조회 전용: 부팅 팝업/알람/백업 생략
@@ -6226,7 +6249,7 @@ function checkExpiryAlertsOnBoot(){
     var hasCheckAlert=getBidCheckAlerts().length>0;
     var hasRtAlert=getRailTechStaleAlerts().length>0;
     if(hasAlert||hasBidAlert||hasBaseAlert||hasCalcAlert||hasCheckAlert||hasRtAlert)showExpiryAlertModal();
-  }catch(e){}
+  }catch(e){logErr('checkExpiryAlertsOnBoot',e);}
 }
 // 2026-08-20: 메모 알람 — 부팅 시점에 이미 도달한 알람은 checkExpiryAlertsOnBoot()가 다른 만료 항목과
 // 함께 이미 한 번 보여주므로, 세션 시작 시 그 시점까지 도달한 알람은 "이미 알림함"으로 표시해두고,
@@ -6250,22 +6273,22 @@ function initMemoAlarmWatcher(){
       var dt=new Date(c.메모알람일시);
       if(!isNaN(dt.getTime())&&new Date()>=dt)_메모알람알림됨.add(c.업체명+'|'+c.메모알람일시);
     });
-  }catch(e){}
+  }catch(e){logErr('initMemoAlarmWatcher',e);}
   try{
     getBidMemoAlerts().forEach(function(item){_공고메모알람알림됨.add(item.screenIndex+'|'+item.일시);});
-  }catch(e){}
+  }catch(e){logErr('initMemoAlarmWatcher',e);}
   try{
     var _today0=new Date().toISOString().slice(0,10);
     getBaseAmountAlerts().forEach(function(item){_기초금액알람알림됨.add(item.screenIndex+'|'+_today0);});
-  }catch(e){}
+  }catch(e){logErr('initMemoAlarmWatcher',e);}
   try{
     var _today1=new Date().toISOString().slice(0,10);
     getCalcAlarmAlerts().forEach(function(item){_산출알람알림됨.add(item.screenIndex+'|'+item.업체명+'|'+_today1);});
-  }catch(e){}
+  }catch(e){logErr('initMemoAlarmWatcher',e);}
   try{
     var _nowB=Date.now();
     getBidCheckAlerts().forEach(function(item){_투찰확인최근알림[item.screenIndex+'|'+item.협정마감일]=_nowB;});
-  }catch(e){}
+  }catch(e){logErr('initMemoAlarmWatcher',e);}
   setInterval(checkMemoAlarmsLive,60*1000);
   document.addEventListener('visibilitychange',function(){if(!document.hidden)checkMemoAlarmsLive();});
 }
@@ -6300,7 +6323,7 @@ function checkMemoAlarmsLive(){
     baseDue.forEach(function(item){_기초금액알람알림됨.add(item.screenIndex+'|'+_today0);});
     calcDue.forEach(function(item){_산출알람알림됨.add(item.screenIndex+'|'+item.업체명+'|'+_today0);});
     showExpiryAlertModal();
-  }catch(e){}
+  }catch(e){logErr('checkMemoAlarmsLive',e);}
 }
 
 // ████ SECTION: 적격-계산 (calcBid/calcSlot 핵심로직) ████
@@ -7617,7 +7640,8 @@ function showDbListModal(){
     readBack();data.splice(+b.dataset.ri,1);render();
   });
   $('#dbl-edit').addEventListener('click',function(){if(editing)readBack();editing=!editing;render();});
-  $('#dbl-xlsx').addEventListener('click',function(){
+  $('#dbl-xlsx').addEventListener('click',function dblXlsx(){
+    if(needLib('XLSX',dblXlsx))return;
     if(editing)readBack();
     var aoa=[heads.slice()].concat(data.map(function(r){return r.slice();}));
     var ws=XLSX.utils.aoa_to_sheet(aoa);
@@ -7745,8 +7769,8 @@ function showStatsModal(){
     var r=el.getAttribute('data-stat-reg');
     selReg=(selReg===r)?null:r;render();
   });
-  $('#st-xlsx').onclick=function(){
-    if(typeof XLSX==='undefined'){toast('xlsx 라이브러리를 불러오지 못했습니다','err');return;}
+  $('#st-xlsx').onclick=function stXlsx(){
+    if(needLib('XLSX',stXlsx))return;
     var cond='공종 '+f.jong+' / 시평 '+(f.spMin||'-')+'~'+(f.spMax||'-')+'억 / 5년실적 '+(f.pfMin||'-')+'~'+(f.pfMax||'-')+'억 / 감점 '+({all:'전체',none:'없음만',has:'있음만',max:(f.dedMax||'-')+' 이하'})[f.ded]+(selReg?' / 지역 '+selReg:'');
     var aoa=[['조건: '+cond],['지역','업체명','시평액','5년실적','3년실적','감점']].concat(lastRows.map(function(r){return[r.지역,r.c.업체명,r.sp,r.p5,r.p3,r.ded];}));
     var ws=XLSX.utils.aoa_to_sheet(aoa);var wb=XLSX.utils.book_new();XLSX.utils.book_append_sheet(wb,ws,'통계');
@@ -8148,7 +8172,7 @@ function bindGroupPicker(prefix){
     panel.querySelectorAll('.'+prefix+'-grp-row').forEach(function(r){r.dataset.selected=(r.dataset.grp===name)?'1':'0';});
     newInp.value='';
     updateGrpLabel();
-    try{refreshGroupToolbar();}catch(e){}
+    try{refreshGroupToolbar();}catch(e){logErr('addNewGroup',e);}
     toast('"'+name+'" 그룹 추가','ok');
   }
   if(newBtn)newBtn.addEventListener('click',function(e){e.stopPropagation();addNewGroup();});
@@ -8194,9 +8218,9 @@ function bindGroupPicker(prefix){
       var _gfi=_gf.indexOf(g);if(_gfi>=0)_gf[_gfi]=newName;
       save();toast('"'+g+'" → "'+newName+'" 변경','ok');
       rebuildList();updateGrpLabel();
-      try{refreshGroupToolbar();}catch(e2){}
-      try{_dbGroupFilterSetValues(_gf);refreshGroupFilterSearchUI();}catch(e2){}
-      try{refreshDB();}catch(e2){}
+      try{refreshGroupToolbar();}catch(e2){logErr('startRenameInline',e2);}
+      try{_dbGroupFilterSetValues(_gf);refreshGroupFilterSearchUI();}catch(e2){logErr('startRenameInline',e2);}
+      try{refreshDB();}catch(e2){logErr('startRenameInline',e2);}
     }
     function doCancel(){row.removeChild(wrap);leftSpan.style.display='';rightSpan.style.display='';}
     btnSave.addEventListener('click',function(e){e.stopPropagation();doSave();});
@@ -8233,9 +8257,9 @@ function bindGroupPicker(prefix){
         var _gfi=_gf.indexOf(g);if(_gfi>=0)_gf.splice(_gfi,1);
         save();toast('"'+g+'" 그룹 삭제','ok');
         rebuildList();updateGrpLabel();
-        try{refreshGroupToolbar();}catch(e2){}
-        try{_dbGroupFilterSetValues(_gf);refreshGroupFilterSearchUI();}catch(e2){}
-        try{refreshDB();}catch(e2){}
+        try{refreshGroupToolbar();}catch(e2){logErr('bindRowEvents',e2);}
+        try{_dbGroupFilterSetValues(_gf);refreshGroupFilterSearchUI();}catch(e2){logErr('bindRowEvents',e2);}
+        try{refreshDB();}catch(e2){logErr('bindRowEvents',e2);}
       });
     });
   }
@@ -9713,7 +9737,7 @@ function extractBidFields(t){
 function _kepcoPerfInputBlockHtml(found){
   if(found.적격기준!=='한전')return'';
   var isComplex=isComplexGongjong(normGongjong(found.공종));
-  var existing=state.bid.한전실적입력||{};
+  var existing=(!isDifferentNotice(state.bid,found)&&state.bid.한전실적입력)||{};
   var hb=found.한전분담비율||{};
   var hbKeys=Object.keys(hb);
   var elecGuess=hbKeys.indexOf('전기')>=0?Number(hb['전기'])||0:null;
@@ -9917,20 +9941,94 @@ function noBidReason(name){
   return noBidGroups(state.settings&&state.settings.참여불가).filter(function(g){return g.every(function(k){return n.indexOf(f(k))>=0;});})
     .map(function(g){return g.map(function(k){return '"'+k+'"';}).join(' + ');}).join(', ');
 }
+// ── 2026-12-23: 공고문분석값 → 공고(bid) 반영 규칙. 화면(DOM)·전역 state를 건드리지 않는다(분석창·단독 미리보기·에이전트 공용) ──
+function _noticeNo(v){return String(v||'').replace(/\s+/g,'').toUpperCase().replace(/-\d{1,3}$/,'');} // 끝의 차수(-000, -01)는 같은 공고로 본다
+function _noticeName(v){return String(v||'').replace(/[(\[]\s*(?:재공고|긴급|정정|재입찰)\s*[)\]]/g,'').replace(/\s+/g,'').toLowerCase();}
+// 이 탭의 공고(b)와 분석한 공고(found)가 확실히 다른 공고인지. 번호가 달라도 공고명이 같으면(재공고) 같은 공고로 보고, 비교할 정보가 없으면 false.
+function isDifferentNotice(b,found){
+  var n0=_noticeNo(b.공고번호),n1=_noticeNo(found.공고번호),t0=_noticeName(b.공고명),t1=_noticeName(found.공사명);
+  if(n0&&n1&&n0===n1)return false;
+  if(t0&&t1){
+    if(t0===t1)return false;
+    // 번호로 확인할 수 없으면 추정가격이 같은 경우 공고명만 고친 같은 공고로 본다
+    return !!(n0&&n1)||!(Number(b.추정가격)>0&&Number(b.추정가격)===Number(found.추정가격));
+  }
+  return !!(n0&&n1);
+}
+// 새 탭과 같은 상태로 되돌린다. 표시 옵션만 유지하고 기준월은 이번 달로 둔다.
+function resetBidForNewNotice(b){
+  var keep={};['기본지분율','표시실적합','표시시평합','표시최대지분','자사최적제안','표시안내URL'].forEach(function(k){if(b[k]!==undefined)keep[k]=b[k];});
+  Object.keys(b).forEach(function(k){delete b[k];});
+  return Object.assign(b,defaultBidObj(),keep,{_기준월:currentYM(new Date())});
+}
+// keys: 반영할 항목(체크된 것). opts.coopClear: 단독 진행으로 뺀 협정 항목, opts.kperf: 한전 실적제한 입력값
+function applyFoundToBid(b,found,keys,opts){
+  opts=opts||{};var isK=found.적격기준==='한전';
+  if(found.공사명){b.공고명=found.공사명;b.공고명저장일시=new Date().toISOString();}
+  // 확정메세지/조합결과TXT 상단 헤더(공고명·공고번호·추정가격·마감일)에 쓰일 값
+  if(found.공고번호)b.공고번호=found.공고번호;
+  if(found.등록마감일)b.마감일=found.등록마감일;
+  if(found.협정마감일_YMD)b.협정마감일_YMD=found.협정마감일_YMD; // 탭 자동삭제 기준일(연도 포함, autoRemoveExpiredBidScreens 참고)
+  if(found.한전분담비율)b.한전분담비율=found.한전분담비율; // 참고용 원본 보존
+  // 아래 값들은 이번 분석에서 체크된 행이 있을 때만 다시 켜진다(같은 공고를 다시 분석해도 옛 값이 남지 않도록)
+  b.단독진행=!!opts.coopClear;
+  (opts.coopClear||[]).forEach(function(k){if(k!=='구성업체수')b[k]=null;});
+  b.기술자요구=false;b._기술자요구이전=null; // 2026-12-09: 기본은 '요구 없음'
+  b.유지보수통합=false;b.송전자격=null;b.전원자격=false;
+  if(found.적격기준==='국방부')b.국방실적공고=false;
+  if(isK){
+    if(!found.한전사정가격)b.한전사정가격=null; // 사정가격이 없으면 추정×1.1로 대체
+    if(!found.주공정예정기간)b.주공정예정기간=null;
+    b.한전변전가점=false;b.한전케이블=false;b.한전기자재=false;b.한전동종점수={};b.한전전문자격=null;
+    b.한전실적입력=Object.assign({},b.한전실적입력,opts.kperf);
+  }
+  (keys||[]).forEach(function(k){
+    var v=found[k];
+    if(v==null||v===''||(Array.isArray(v)&&v.length===0))return;
+    switch(k){
+      case '지역선택':b.지역선택=Array.isArray(v)?v.slice():[v];break;
+      case '구성업체수':b.구성업체수=Math.max(1,Math.min(MAX_SLOTS,Number(v)||2));break;
+      case '공종':b.공종=normGongjong(v);break;
+      case '주공정예정기간':b.주공정예정기간=String(v);break;
+      case '한전변전':b.한전변전가점=(v==='해당');break;
+      case '유지보수통합':b.유지보수통합=(v==='해당');break;
+      case '한전케이블':b.한전케이블=(v==='해당');break;
+      case '한전전문자격':b.한전전문자격=parseKepcoSpecReq(v);break;
+      case '송전자격':b.송전자격=parseSongjeonReq(v);break;
+      case '전원자격':b.전원자격=/전\s*원/.test(String(v));break;
+      case '기술자요구':b.기술자요구=String(v).trim()||false;break;
+      case '한전기자재':b.한전기자재=(v==='해당');if(v==='해당')b.한전변전가점=false;break;
+      case '한전사정가격':b.한전사정가격=Number(v)||null;break;
+      case '기초금액':case '추정가격':case '시평제한':case '분담시평':case 'A값':case '적격기준':case '지역의무지분':case '최소지분율':
+      case 'lh지분율기준':case 'lh순공사원가':case '배수':case '투찰률':b[k]=v;break;
+    }
+  });
+  return b;
+}
+// 분석창의 한전 실적제한 입력칸(⚡ 실적제한 블록) 값을 읽는다. 사용자가 반영 전에 고쳤을 수 있으므로 화면 값이 최종본이다.
+function _readKperf(){
+  var g=function(id){return document.getElementById(id);},o={};
+  var m=g('m-kperf-mult'),pE=g('m-kperf-pct-전기'),pD=g('m-kperf-pct-분담'),dc=g('m-kperf-dsgn-chk'),di=g('m-kperf-dsgn');
+  if(m&&m.value!=='')o.배수=Number(m.value);
+  if(pE&&pE.value!==''&&(pE.getAttribute('data-kperf-autopct')!=='1'||!pE.disabled))o.전기_pct=Number(pE.value);
+  if(pD&&pD.value!=='')o.분담_pct=Number(pD.value);
+  if(dc)o.설계사용=!!dc.checked;
+  if(di){var d=parseMoney(di.value);o.설계금액=(d!=null&&d>0)?d:null;}
+  ['전기','분담'].forEach(function(k){
+    var c=g('m-kperf-man-'+k),a=g('m-kperf-amt-'+k);
+    if(c)o[k+'_manual']=!!c.checked;
+    if(a){var v=parseMoney(a.value);o[k+'_amt']=(v!=null&&v>=0)?v:null;}
+  });
+  return o;
+}
 // ── 2026-12-23: 협정(공동도급) 항목 필요 여부 — 반영 전 분석값으로 자사 단독 판정을 미리 돌려 본다 ──
 // 판정식은 화면의 '자사 단독 판정' 표와 같은 genericSoloScore. state.bid를 임시 사본으로 바꿔 계산하고 원래대로 돌린다(저장·화면 변경 없음).
 // vals: 분석값(수기 입력 포함), skip: 체크 해제돼 반영되지 않을 항목. 판정에 필요한 값이 모자라면 null.
 var PDF_COOP_KEYS=['지역의무지분','최소지분율','구성업체수'];
 function pdfSoloPreview(vals,skip){
   skip=skip||{};var b0=state.bid,b=Object.assign({},b0);
-  var has=function(k){var v=vals[k];return !skip[k]&&v!=null&&v!==''&&!(Array.isArray(v)&&!v.length);};
-  ['추정가격','기초금액','시평제한','분담시평','A값','lh지분율기준','lh순공사원가','배수','투찰률','적격기준'].forEach(function(k){if(has(k))b[k]=vals[k];});
-  if(has('지역선택'))b.지역선택=[].concat(vals.지역선택);
-  if(has('공종'))b.공종=normGongjong(vals.공종);
-  b.기술자요구=has('기술자요구')?(String(vals.기술자요구).trim()||false):false;
-  b.유지보수통합=has('유지보수통합')&&vals.유지보수통합==='해당';
-  b.송전자격=has('송전자격')?parseSongjeonReq(vals.송전자격):null;
-  b.전원자격=has('전원자격')&&/전\s*원/.test(String(vals.전원자격));
+  if(isDifferentNotice(b0,vals))resetBidForNewNotice(b);
+  applyFoundToBid(b,vals,Object.keys(vals).filter(function(k){return !skip[k];}));
   // 지역이 비면 '지역 제한 없음'으로 계산돼 잘못 통과하므로 판정하지 않는다
   // (이 탭에 남아 있는 이전 공고의 값으로 판정하지 않도록 분석값 자체에 네 항목이 모두 있어야 한다)
   if(['추정가격','적격기준','공종','지역선택'].some(function(k){var v=vals[k];return v==null||v===''||(Array.isArray(v)&&!v.length);})||!(Number(b.추정가격)>0)||!(b.지역선택&&b.지역선택.length))return null;
@@ -9964,7 +10062,7 @@ function showPdfResultModal(found,preview){
     $('#m-cancel').onclick=function(){root.innerHTML='';};
     $('#m-analyze-paste').onclick=function(){
       var txt=$('#m-paste-text').value.trim();if(!txt){toast('텍스트를 붙여넣으세요','bad');return;}
-      var found=extractBidFields(txt);if(found.공종)found.공종=normGongjong(found.공종);if(found.공종&&!found.입찰불가지역){state.bid.공종=found.공종;syncAvgRatios(found.공종);var _ge=$('#in-공종');if(_ge)_ge.value=found.공종;var _lge=$('#o-공종-label');if(_lge)_lge.textContent=found.공종;}root.innerHTML='';showPdfResultModal(found,txt.slice(0,800));
+      var found=extractBidFields(txt);if(found.공종)found.공종=normGongjong(found.공종);root.innerHTML='';showPdfResultModal(found,txt.slice(0,800));
     };return;
   }
   // ── 공통(필수)항목 / 개별항목 구분 ──────────────────────────────────
@@ -10185,7 +10283,7 @@ function showPdfResultModal(found,preview){
   //  - 검출된 값은 그대로 표시·반영한다(나중에 협정을 구성할 때 지역의무지분 판정이 빠지지 않도록).
   //  - 이 탭에 같은 공고의 협정 조합이 이미 있으면 기본을 '협정'으로 둔다. 버튼으로 언제든 전환.
   var coopMissing=PDF_COOP_KEYS.filter(function(k){return commonKeys.indexOf(k)>=0&&!_hasVal(k);});
-  var coopChoice=(found.공고번호&&found.공고번호===state.bid.공고번호&&(state.combos||[]).some(_comboJoint))?'joint':null; // 사용자가 고른 값(null=자동)
+  var coopChoice=((state.bid.공고번호||state.bid.공고명)&&!isDifferentNotice(state.bid,found)&&(state.combos||[]).some(_comboJoint))?'joint':null; // 사용자가 고른 값(null=자동)
   var coopSolo=false; // true = 협정 항목 제외 상태
   function _updateCoop(){
     var box=document.getElementById('m-pdf-coop');if(!box)return;
@@ -10314,11 +10412,19 @@ function showPdfResultModal(found,preview){
   $('#m-apply-pdf').onclick=function(){
     if(applyBtn.disabled)return;
     _syncManualIntoFound();
+    (function(){var _bn=document.getElementById('m-pdf-bidname');if(_bn){var _v=_bn.value.trim();if(_v)found.공사명=_v;}})(); // 2026-10-28: 공고명 칸 값 반영(수정했을 수 있음)
+    // 2026-12-23: 다른 공고면 이전 입력값·조합을 비우고 반영 — 업체가 들어간 조합이나 메모가 있으면 먼저 확인
+    var _diff=isDifferentNotice(state.bid,found);
+    if(_diff){
+      var _nc=(state.combos||[]).filter(function(cb){return (cb.slots||[]).some(function(sl){return ((sl&&sl.업체명)||'').trim()!=='';});}).length;
+      var _memo=!!String(state.bid.협정메세지||'').trim();
+      if((_nc||_memo)&&!confirm('이 탭의 공고와 다른 공고입니다.\n\n이전: '+(state.bid.공고명||state.bid.공고번호)+'\n이번: '+(found.공사명||found.공고번호)+'\n\n이전 공고의 입력값'+(_nc?', 조합 '+_nc+'개':'')+(_memo?', 메모':'')+'를 지우고 반영할까요?\n(이전 공고를 남기려면 취소한 뒤 + 버튼으로 새 탭에서 분석하세요)'))return;
+    }
     // 2026-10-13: 적격기준이 한전 ↔ 비한전으로 바뀌면 한전 전용 입력(실적제한 등)과 조합 판정 기준이 달라지므로,
     // 이미 업체가 들어간 조합이 있을 때는 반영 전에 확인한다(취소하면 아무것도 바꾸지 않음).
     (function(){
       var _cbE=document.querySelector('[data-pdf-key="적격기준"]');
-      if(!_cbE||!_cbE.checked||!found.적격기준)return;
+      if(_diff||!_cbE||!_cbE.checked||!found.적격기준)return;
       var _was=state.bid.적격기준==='한전',_will=found.적격기준==='한전';
       if(_was===_will)return;
       var _hasCo=(state.combos||[]).some(function(cb){return(cb.slots||[]).some(function(sl){return((sl&&sl.업체명)||'').trim()!=='';});});
@@ -10326,10 +10432,8 @@ function showPdfResultModal(found,preview){
       if(!confirm('이 공고의 적격기준이 "'+(state.bid.적격기준||'미지정')+'" → "'+found.적격기준+'"(으)로 바뀝니다.\n이미 구성한 조합의 판정 기준과 표시가 달라집니다.\n계속 반영하시겠습니까?')){found.__cancel=true;}
     })();
     if(found.__cancel){delete found.__cancel;return;}
-    // 2026-10-28: 공고명 칸 값 반영(수정했을 수 있음)
-    (function(){var _bn=document.getElementById('m-pdf-bidname');if(_bn){var _v=_bn.value.trim();if(_v)found.공사명=_v;}})();
     // 2026-10-28: 취소 후 재공고 판정 — 반영될 값 기준으로 취소공고와 비교
-    function _eff(k){var cb=document.querySelector('[data-pdf-key="'+k+'"]');var v=found[k];if(cb&&cb.checked&&v!=null&&v!==''&&!(Array.isArray(v)&&!v.length))return v;return state.bid[k];}
+    function _eff(k){var cb=document.querySelector('[data-pdf-key="'+k+'"]');var v=found[k];if(cb&&cb.checked&&v!=null&&v!==''&&!(Array.isArray(v)&&!v.length))return v;return _diff?null:state.bid[k];}
     var _rbCur={공고명:found.공사명||state.bid.공고명||'',공종:_eff('공종'),지역선택:_eff('지역선택'),추정가격:_eff('추정가격'),적격기준:_eff('적격기준')};
     var _rbMatches=[];try{_rbMatches=findRebidMatches(_rbCur);}catch(e){console.warn('재공고 판정 실패',e);}
     if(_rbMatches.length){_showRebidCompare(_rbCur,_rbMatches);return;}
@@ -10373,102 +10477,29 @@ function showPdfResultModal(found,preview){
     });
   }
   function _doApplyPdf(rebidItem){
-    var _bcPrev=baseCheckSnap(); // 2026-12-22: 기초금액 입력 전후 지역업체 점검용
-    if(found.공사명){
-      state.bid.공고명=found.공사명;
-      state.bid.공고명저장일시=new Date().toISOString();
-      // 화면 탭 이름을 '공고명 앞6글자'로 자동 개명(탭 hover 시 풀네임 title은 renderBidScreenTabs가 별도로 계속 붙여줌)
-      // ── 2026-07-31: 명명 규칙을 '앞4글자_적격판정' → '앞8글자' → '앞6글자'로 변경
-      var _actScr=state.bidScreens&&state.bidScreens[state.activeBidScreenIndex];
-      if(_actScr){
-        var _nm6=found.공사명.trim().slice(0,6);
-        if(_nm6)_actScr.name=_nm6;
-      }
+    // 2026-12-23: 다른 공고를 같은 탭에 반영하면 이전 공고의 입력값·조합을 먼저 비운다(확인은 반영 버튼에서 받음)
+    if(isDifferentNotice(state.bid,found)){
+      resetBidForNewNotice(state.bid);
+      state.combos=Array.from({length:DEFAULT_COMBOS},emptyCombo);
     }
-    // 확정메세지/조합결과TXT 상단 헤더(공고명·공고번호·추정가격·마감일)에 쓰일 값 — 협정메세지 텍스트와 별개로 항상 보존
-    if(found.공고번호)state.bid.공고번호=found.공고번호;
-    if(found.등록마감일)state.bid.마감일=found.등록마감일;
-    if(found.협정마감일_YMD)state.bid.협정마감일_YMD=found.협정마감일_YMD; // 탭 자동삭제 기준일(연도 포함, autoRemoveExpiredBidScreens 참고)
-    if(found.한전분담비율)state.bid.한전분담비율=found.한전분담비율; // 참고용 원본 보존
-    if(found.적격기준==='한전'&&!found.한전사정가격)state.bid.한전사정가격=null; // 2026-10-27: 새 공고에 사정가격이 없으면 이전 값 해제(추정×1.1로 대체)
-    state.bid.기술자요구=false;state.bid._기술자요구이전=null; // 2026-12-09: 새 공고 반영 시 기본은 '요구 없음' — 아래 '기술자 요구' 행이 체크+값 있을 때만 켬
-    state.bid.단독진행=coopSolo; // 2026-12-23
-    if(coopSolo)coopMissing.forEach(function(k){if(k==='구성업체수')return;state.bid[k]=null;var _ce=$('#in-'+k);if(_ce)_ce.value='';}); // 이전 공고의 협정 값이 남지 않도록 해제
-    state.bid.유지보수통합=false; // 2026-12-23: 이전 공고 값 해제(체크된 행이 '해당'일 때만 켬)
-    state.bid.송전자격=null;state.bid.전원자격=false; // 2026-12-03: 새 공고 반영 시 이전 공고의 입찰참가자격 요구 해제(아래 체크된 행만 다시 켬)
-    if(found.적격기준==='국방부')state.bid.국방실적공고=false; // 2026-12-07: 새 공고 반영 시 이전 공고의 실적공고 체크 해제
-    if(found.적격기준==='한전'&&!found.주공정예정기간)state.bid.주공정예정기간=null; // 새 공고에 기간이 없으면 이전 공고의 값이 남지 않도록 해제
-    if(found.적격기준==='한전'){state.bid.한전변전가점=false;state.bid.한전케이블=false;state.bid.한전기자재=false;state.bid.한전동종점수={};state.bid.한전전문자격=null;} // 아래 '변전전기원 점수' 행이 체크+해당일 때만 켬(이전 공고 값 해제)
-    if(found.적격기준==='한전'){
-      // 실적제한 수기입력값은 모달 안의 입력칸(⚡ 실적제한 블록, _kepcoPerfInputBlockHtml)에서 그대로 읽어와 저장한다.
-      // (해당 입력칸은 기존 state.bid.한전실적입력 값 또는 공고문 검출 분담비율로 이미 초기값이 채워져 있고,
-      //  사용자가 반영 전에 직접 고쳤을 수도 있으므로 found가 아니라 실제 DOM 값을 최종본으로 신뢰한다.)
-      if(!state.bid.한전실적입력)state.bid.한전실적입력={};
-      var _mEl=document.getElementById('m-kperf-mult');
-      var _pEEl=document.getElementById('m-kperf-pct-전기');
-      var _pDEl=document.getElementById('m-kperf-pct-분담');
-      if(_mEl&&_mEl.value!=='')state.bid.한전실적입력.배수=Number(_mEl.value);
-      if(_pEEl&&_pEEl.value!==''&&(_pEEl.getAttribute('data-kperf-autopct')!=='1'||!_pEEl.disabled))state.bid.한전실적입력.전기_pct=Number(_pEEl.value);
-      if(_pDEl&&_pDEl.value!=='')state.bid.한전실적입력.분담_pct=Number(_pDEl.value);
-      var _dsChk=document.getElementById('m-kperf-dsgn-chk'),_dsIn=document.getElementById('m-kperf-dsgn');
-      if(_dsChk){state.bid.한전실적입력.설계사용=!!_dsChk.checked;}
-      if(_dsIn){var _dsV=parseMoney(_dsIn.value);state.bid.한전실적입력.설계금액=(_dsV!=null&&_dsV>0)?_dsV:null;}
-      ['전기','분담'].forEach(function(k){
-        var c=document.getElementById('m-kperf-man-'+k),a=document.getElementById('m-kperf-amt-'+k);
-        if(c)state.bid.한전실적입력[k+'_manual']=!!c.checked;
-        if(a){var v=parseMoney(a.value);state.bid.한전실적입력[k+'_amt']=(v!=null&&v>=0)?v:null;}
+    var _bcPrev=baseCheckSnap(); // 2026-12-22: 기초금액 입력 전후 지역업체 점검용
+    var keys=Array.prototype.filter.call(document.querySelectorAll('[data-pdf-key]'),function(cb){return cb.checked;}).map(function(cb){return cb.dataset.pdfKey;});
+    if(found.공사명){
+      // 화면 탭 이름을 '공고명 앞6글자'로 자동 개명(탭 hover 시 풀네임 title은 renderBidScreenTabs가 별도로 계속 붙여줌)
+      var _actScr=state.bidScreens&&state.bidScreens[state.activeBidScreenIndex];
+      var _nm6=found.공사명.trim().slice(0,6);
+      if(_actScr&&_nm6)_actScr.name=_nm6;
+    }
+    applyFoundToBid(state.bid,found,keys,{coopClear:coopSolo?coopMissing:null,kperf:_readKperf()});
+    if(keys.indexOf('구성업체수')>=0&&found.구성업체수){
+      var n=state.bid.구성업체수;
+      state.combos.forEach(function(combo){
+        while(combo.slots.length<n)combo.slots.push(emptySlot());
+        if(combo.slots.length>n)combo.slots=combo.slots.slice(0,n);
       });
     }
-    document.querySelectorAll('[data-pdf-key]').forEach(function(cb){
-      if(!cb.checked)return;
-      var k=cb.dataset.pdfKey;var v=found[k];
-      if(v==null||v===''||(Array.isArray(v)&&v.length===0))return;
-      if(k==='기초금액'){state.bid.기초금액=v;renderBaseField();}
-      else if(k==='추정가격'){state.bid.추정가격=v;$('#in-추정가격').value=FMT_NUM(v);}
-      else if(k==='시평제한'){state.bid.시평제한=v;$('#in-시평제한').value=FMT_NUM(v);}
-      else if(k==='분담시평'){state.bid.분담시평=v;var _dEl2=$('#in-분담시평');if(_dEl2)_dEl2.value=FMT_NUM(v);}
-      else if(k==='지역선택'){
-        state.bid.지역선택=Array.isArray(v)?v:(v?[v]:[]);
-        syncAllRegionOptions(getRegionMasterList());
-        applyRegionSelects(state.bid.지역선택);
-      }
-      else if(k==='적격기준'){
-        state.bid.적격기준=v;
-        if($('#in-적격기준'))$('#in-적격기준').value=v;
-        applyInstitutionUI(v);
-      }
-      else if(k==='지역의무지분'){state.bid.지역의무지분=v;$('#in-지역의무지분').value=v;}
-      else if(k==='최소지분율'){state.bid.최소지분율=v;$('#in-최소지분율').value=v;}
-      else if(k==='lh지분율기준'){state.bid.lh지분율기준=v;var _lg2=$('#in-lh지분율기준');if(_lg2)_lg2.value=FMT_NUM(v);}
-      else if(k==='lh순공사원가'){state.bid.lh순공사원가=v;var _sc2=$('#in-lh순공사원가');if(_sc2)_sc2.value=FMT_NUM(v);}
-      else if(k==='구성업체수'){
-        var n=Math.max(1,Math.min(MAX_SLOTS,Number(v)||2));
-        state.bid.구성업체수=n;$('#in-구성업체수').value=n;
-        state.combos.forEach(function(combo){
-          while(combo.slots.length<n)combo.slots.push(emptySlot());
-          if(combo.slots.length>n)combo.slots=combo.slots.slice(0,n);
-        });
-      }
-      else if(k==='배수'){state.bid.배수=v;$('#in-배수').value=v;}
-      else if(k==='투찰률'){state.bid.투찰률=v;$('#in-투찰률').value=v;}
-      else if(k==='공종'){
-        v=normGongjong(v);
-        state.bid.공종=v;syncAvgRatios(v);
-        var _gEl=$('#in-공종');if(_gEl)_gEl.value=v;
-        var _lge=$('#o-공종-label');if(_lge)_lge.textContent=v;
-      }
-      else if(k==='주공정예정기간'){state.bid.주공정예정기간=String(v);}
-      else if(k==='한전변전'){state.bid.한전변전가점=(v==='해당');}
-      else if(k==='유지보수통합'){state.bid.유지보수통합=(v==='해당');}
-      else if(k==='한전케이블'){state.bid.한전케이블=(v==='해당');}
-      else if(k==='한전전문자격'){state.bid.한전전문자격=parseKepcoSpecReq(v);}
-      else if(k==='송전자격'){state.bid.송전자격=parseSongjeonReq(v);}
-      else if(k==='전원자격'){state.bid.전원자격=/전\s*원/.test(String(v));}
-      else if(k==='기술자요구'){state.bid.기술자요구=String(v).trim()||false;}
-      else if(k==='한전기자재'){state.bid.한전기자재=(v==='해당');if(v==='해당')state.bid.한전변전가점=false;}
-      else if(k==='한전사정가격'){state.bid.한전사정가격=Number(v)||null;}
-      else if(k==='A값'){state.bid.A값=v;var _aEl=$('#in-A값');if(_aEl)_aEl.value=FMT_NUM(v);}
-    });
+    syncAllRegionOptions(getRegionMasterList());
+    restoreBidInputsFromState(); // 화면 입력칸은 탭 전환과 같은 함수로 한 번에 맞춘다
     // 2026-10-28: 취소 후 재공고 — 취소공고의 조합을 그대로 복원(슬롯 수가 구성업체수보다 적으면 빈 슬롯 추가, 많으면 업체 보존을 위해 자르지 않음)
     var _rebidDone=false;
     if(rebidItem&&rebidItem.combos&&rebidItem.combos.length){
@@ -10483,7 +10514,7 @@ function showPdfResultModal(found,preview){
       _rebidDone=true;
     }
     save();refreshBidStats();refreshCombos();updateBidNameLabel();renderBidScreenTabs();root.innerHTML='';
-    if(_rebidDone){toast('공고 정보 + 취소공고 조합 '+rebidItem.combos.length+'개 반영 완료','ok');try{gistPushNow();}catch(e){}}
+    if(_rebidDone){toast('공고 정보 + 취소공고 조합 '+rebidItem.combos.length+'개 반영 완료','ok');try{gistPushNow();}catch(e){logErr('_doApplyPdf',e);}}
     else{toast('공고 정보 반영 완료','ok');if(biddaiComposeOn()&&!(coopSolo&&coopMissing.indexOf('지역의무지분')>=0))setTimeout(openBiddaiComposeModal,30);} // 2026-12-17 BiddAI 자동구성
     checkBaseRegion(_bcPrev);
   }
@@ -10493,6 +10524,7 @@ function showPdfResultModal(found,preview){
 // ── Import / Export ──────────────────────────────────
 function importXlsx(file,mode){
   if(!canManageCompanyDB()){toast('업체 등록/수정 권한이 없습니다','bad');return;}
+  if(needLib('XLSX',function(){importXlsx(file,mode);}))return;
   var reader=new FileReader();
   reader.onload=function(e){
     try{
@@ -11418,7 +11450,7 @@ function baseRegionDiff(prev){ return withLegacyDBIfNeeded(function(){
       return;
     }
     if(s1!=='ok'||(s0==='ok'&&!(의무>0)))return;
-    var ded=0;try{ded=c1.isJija?jijaEffectiveDeduction(c,c1).value:getEffectiveDeduction(c,c1).value;}catch(e){}
+    var ded=0;try{ded=c1.isJija?jijaEffectiveDeduction(c,c1).value:getEffectiveDeduction(c,c1).value;}catch(e){logErr('baseRegionDiff',e);}
     (s0==='ok'?out.missOld:out.missNew).push({name:c.업체명,s0:s0,max0:_bdaiMaxPct(c,c0),max1:_bdaiMaxPct(c,c1),perf:perf(c),sip:Number(getCompPerfData(c,jong).시평액)||0,ded:Number(ded)||0,자사:!!c.is자사,cmp:!!cmpOnly[c.업체명]});
   });
   state.combos.forEach(function(cb,ci){
@@ -11810,7 +11842,7 @@ function exportCombosText(){
   };
 }
 
-function exportResultXlsx(){ return withLegacyDBIfNeeded(function(){
+function exportResultXlsx(){ if(needLib('XLSX',exportResultXlsx))return; return withLegacyDBIfNeeded(function(){
   var calc=calcBid();var aoa=[];
   aoa.push(['조달청 입찰 적격심사 — 결과 ('+new Date().toLocaleString('ko-KR')+')']);
   aoa.push([]);aoa.push(['공고 입력']);
@@ -11843,6 +11875,7 @@ function exportResultXlsx(){ return withLegacyDBIfNeeded(function(){
 }); }
 
 function exportDBXlsx(){
+  if(needLib('XLSX',exportDBXlsx))return;
   var header=['지역','일자리가점','감점','업체명','5년실적','시평액','3년실적','실적업체','자사','신용평가','안전보건시스템','사업자번호','참고','약정지분율','부채비율','유동비율','공사업등록일','대표자','공사업종'];
   var rows=state.db.map(function(c){return[
     c.지역,c.일자리가점!=null?c.일자리가점:(c.신인도||0),c.감점,c.업체명,c.실적5,c.시평액,c.실적3,
@@ -11884,6 +11917,7 @@ function _legacyTradeOf(c,jong){
   return false;
 }
 function exportLegacyDBXlsx(){
+  if(needLib('XLSX',exportLegacyDBXlsx))return;
   var header1=['지역','신인도','업체명','5년실적','시평액','3년실적','경영상태','신용평가','안전인증(K/S)','영업개시','참고','사업자번호',
     '','소방5년실적','소방시평','소방기간','','통신5년실적','통신시평','통신기간'];
   var rows1=state.db.filter(function(c){return _legacyTradeOf(c,'전기');}).map(function(c){
@@ -11923,6 +11957,7 @@ function exportLegacyDBXlsx(){
 //  - '실적업체' 그룹은 지역 무관하게 c.is실적===true 전체 업체를 포함.
 //  - 지역/실적업체/소방/통신 각 그룹은 원본처럼 A열에 실제 셀 병합(!merges) 적용.
 function exportAgreementListXlsx(){
+  if(needLib('XLSX',exportAgreementListXlsx))return;
   var yy=new Date().getFullYear();
   var aoa=[];
   var merges=[];
@@ -12139,7 +12174,7 @@ function _jsColValue(col,g,tr){
   return '';
 }
 function exportJobScoreXlsx(groups,monthLabel,groupSegments,cols){
-  if(typeof ExcelJS==='undefined'){toast('엑셀 생성 라이브러리(ExcelJS) 로드 실패 — 네트워크를 확인하세요','err');return;}
+  if(needLib('ExcelJS',function(){exportJobScoreXlsx(groups,monthLabel,groupSegments,cols);}))return;
   cols=cols&&cols.length?cols:JOBSCORE_COLS.filter(function(c){return c.def;});
   var NC=cols.length;
   // 공사업/시평액/3년실적/5년실적 중 하나라도 선택됐을 때만 공사업별 행으로 펼침. 아니면 업체당 1행.
@@ -12255,12 +12290,13 @@ function generateJobScoreReport(){
     root.innerHTML='';
     var groups=buildJobScoreGroups(companies);
     var monthLabel=(new Date().getMonth()+1)+'월';
-    exportJobScoreXlsx(groups,monthLabel,companies._groupSegments,cols);
-    toast('신인도가점표 xlsx 저장 완료 ('+groups.length+'개 업체)','ok');
+    var _go=function(){exportJobScoreXlsx(groups,monthLabel,companies._groupSegments,cols);toast('신인도가점표 xlsx 저장 완료 ('+groups.length+'개 업체)','ok');};
+    if(!needLib('ExcelJS',_go))_go();
   };
 }
 
 function exportTemplateXlsx(){
+  if(needLib('XLSX',exportTemplateXlsx))return;
   // 신 임포트 서식 (일자리가점/감점 없음, 메모 맨 뒤, 공사업종 2글자)
   // 약어: K(YYMMDD)=KOSHA-MS 안전보건 / S(YYMMDD)=ISO45001 / A+(YYMM)=신용평가 등급+유효기간
   var legend=['[약어 범례]','지역:시/도 약칭','실적업체:Y=실적업체','자사:Y=자사',
@@ -12939,9 +12975,9 @@ function updateMainProcPeriodLabel(){
   else{el.textContent='';el.style.display='none';}
 }
 function refreshBidStats(){
-  try{var _tcS=$('#chk-투찰확인');if(_tcS&&state.bid)_tcS.checked=isBidCheckOn(state.bid);}catch(_e){} // 2026-11-13 투찰알람 자동체크 반영
-  try{updateMainProcPeriodLabel();}catch(_e){}
-  try{updateSongjeonLabel();}catch(_e){}
+  try{var _tcS=$('#chk-투찰확인');if(_tcS&&state.bid)_tcS.checked=isBidCheckOn(state.bid);}catch(_e){logErr('refreshBidStats',_e);} // 2026-11-13 투찰알람 자동체크 반영
+  try{updateMainProcPeriodLabel();}catch(_e){logErr('refreshBidStats',_e);}
+  try{updateSongjeonLabel();}catch(_e){logErr('refreshBidStats',_e);}
   var c=calcBid();
   updateBaseMultPlaceholders();
   // 배수/투찰률 입력칸이 비어있을 때 실제 내부 적용값(자동값)을 플레이스홀더로 명시
@@ -13454,7 +13490,7 @@ function bind(){
       restoreBidInputsFromState();refreshBidStats();refreshCombos();renderBidScreenTabs();updateBidNameLabel();
       save();
       toast(_sentCancel?'취소공고로 보내고 화면탭을 삭제했습니다':'화면탭을 삭제했습니다','ok');
-      try{gistPushNow();}catch(e){}
+      try{gistPushNow();}catch(e){logErr('bind',e);}
       return;
     }
     // ※ 업계평균부채비율/유동비율은 초기화 제외 (공고와 무관한 상시 설정값)
@@ -13477,7 +13513,7 @@ function bind(){
     var _rlh4=$('#in-lh순공사원가');if(_rlh4)_rlh4.value='';
     state.bid.품질평가점수=2;
     save();refreshBidStats();refreshCombos();updateBidNameLabel();
-    if(_sentCancel){toast('취소공고로 보냈습니다','ok');try{gistPushNow();}catch(e){}} // 새로고침 시 Pull로 되돌아가지 않도록 즉시 Push(외부앱 저장과 동일 사유)
+    if(_sentCancel){toast('취소공고로 보냈습니다','ok');try{gistPushNow();}catch(e){logErr('bind',e);}} // 새로고침 시 Pull로 되돌아가지 않도록 즉시 Push(외부앱 저장과 동일 사유)
   });
 
   // 조합 입력 이벤트
@@ -13938,6 +13974,7 @@ function bind(){
               ))+
             '</div>'+
           '</div>'+
+          '<div id="err-log" style="margin:12px 16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#fff">'+errLogHTML()+'</div>'+
         '</div>'+
         '<div class="settings-tabpage" data-stabpage="companydb" style="display:none">'+
           '<div style="margin:12px 16px;padding:10px 12px;border:1px solid var(--border);border-radius:8px;background:#f8fafc">'+
@@ -14250,6 +14287,7 @@ function bind(){
         '</div>'+
         '</div></div>';
       document.getElementById('bkp-choose').onclick=pickBackupFolder;
+      renderErrLog();
       document.getElementById('bkp-now').onclick=function(){doBackupNow(false);};
       document.getElementById('bkp-download-now').onclick=downloadStateAsJsonNow;
       (function(){
@@ -14840,7 +14878,7 @@ function bind(){
     $('#m-cancel').onclick=function(){root.innerHTML='';};
     $('#m-analyze-paste').onclick=function(){
       var txt=$('#m-paste-text').value.trim();if(!txt){toast('텍스트를 입력하세요','bad');return;}
-      var found=extractBidFields(txt);if(found.공종)found.공종=normGongjong(found.공종);if(found.공종&&!found.입찰불가지역){state.bid.공종=found.공종;syncAvgRatios(found.공종);var _ge=$('#in-공종');if(_ge)_ge.value=found.공종;var _lge=$('#o-공종-label');if(_lge)_lge.textContent=found.공종;}root.innerHTML='';showPdfResultModal(found,txt.slice(0,800));
+      var found=extractBidFields(txt);if(found.공종)found.공종=normGongjong(found.공종);root.innerHTML='';showPdfResultModal(found,txt.slice(0,800));
     };
   });
   (function(){
@@ -16188,7 +16226,7 @@ async function doLogin(){
   // 평문 비밀번호 계정은 같은 비밀번호를 해시로 바꿔 저장(최고관리자/admin 기본비번은 아래에서 변경 강제)
   if(!acc.pwHash){
     var _weak=(acc.role==='super')||pw.length<PW_MIN_LEN||pw==='admin'||pw===acc.id; // 공개됐던 최고관리자 비번·짧은 비번·아이디와 같은 비번은 변경 강제
-    try{await setAccountPassword(acc,pw);}catch(e){}
+    try{await setAccountPassword(acc,pw);}catch(e){logErr('doLogin',e);}
     if(_weak)acc.mustChangePw=true;
     save();
   }
@@ -16253,7 +16291,7 @@ function showForcedPwChange(acc){
       var a=findAccount(acc.id)||acc; // 그 사이 Pull/load로 계정 객체가 바뀌었을 수 있으므로 저장 직전에 다시 찾음
       if(await verifyPassword(a,np))return '이전과 다른 비밀번호를 입력하세요.';
       await setAccountPassword(a,np);delete a.mustChangePw;save();
-      try{if(!window.__VIEW_ONLY)await gistPushNow();}catch(e){}
+      try{if(!window.__VIEW_ONLY)await gistPushNow();}catch(e){logErr('showForcedPwChange',e);}
       toast('비밀번호가 변경되었습니다','ok');
     }
   });
@@ -16297,7 +16335,7 @@ function doChangeMyPassword(){
       var a=findAccount(acc.id)||acc;
       if(!(await verifyPassword(a,cur)))return '현재 비밀번호가 올바르지 않습니다.';
       await setAccountPassword(a,np);delete a.mustChangePw;save();
-      try{if(!window.__VIEW_ONLY)await gistPushNow();}catch(e){}
+      try{if(!window.__VIEW_ONLY)await gistPushNow();}catch(e){logErr('doChangeMyPassword',e);}
       toast('비밀번호가 변경되었습니다','ok');
     }
   });
@@ -16423,7 +16461,7 @@ function agentSettings(){
 }
 var AGENT_KEYS_LS='biddon_agent_keys_v1';
 function agentKeys(){try{var o=JSON.parse(localStorage.getItem(AGENT_KEYS_LS)||'{}');return(o&&typeof o==='object')?o:{};}catch(e){return{};}}
-function setAgentKey(name,val){var o=agentKeys();if(val)o[name]=val;else delete o[name];try{localStorage.setItem(AGENT_KEYS_LS,JSON.stringify(o));}catch(e){}}
+function setAgentKey(name,val){var o=agentKeys();if(val)o[name]=val;else delete o[name];try{localStorage.setItem(AGENT_KEYS_LS,JSON.stringify(o));}catch(e){logErr('setAgentKey',e);}}
 var AGENT_RT={active:false,startedAt:null,timer:null,lastTick:null,issues:[]};
 // 실행 전 점검 — 엔진이 붙으면 이 목록이 비어 있어야 수집을 시작한다.
 function agentPreflight(){
@@ -16601,7 +16639,7 @@ function buildComboHistRecord(bidObj,combo,ci,opts){
     var d=(state.db||[]).find(function(x){return x.업체명===nm;})||{};
     return {업체명:nm,사업자번호:d.사업자번호||'',유형:s.grp||'',지분율:_chNum(s.지분율)||0,지역:d.지역||'',자사:!!d.is자사};
   });
-  var _s=null;try{_s=getSession();}catch(e){}
+  var _s=null;try{_s=getSession();}catch(e){logErr('buildComboHistRecord',e);}
   return {
     id:'',at:'',upd:'',by:(_s&&(_s.name||_s.id))||'',
     공고명:b.공고명||'',공고번호:b.공고번호||'',적격기준:b.적격기준||'',공종:b.공종||'',
@@ -16745,8 +16783,8 @@ function applyRemoteComboHist(obj){
     state.comboHistory=mergeComboHistLists(comboHistList(),r);
     pruneComboHist();
     writeLocalState();
-    if(extra)_gistDirty=true;else{try{_recordSyncedHash();}catch(e){}}
-    try{var pg=document.querySelector('[data-stabpage="agent"]');if(pg)renderComboHistPanel(pg);}catch(e){}
+    if(extra)_gistDirty=true;else{try{_recordSyncedHash();}catch(e){logErr('applyRemoteComboHist',e);}}
+    try{var pg=document.querySelector('[data-stabpage="agent"]');if(pg)renderComboHistPanel(pg);}catch(e){logErr('applyRemoteComboHist',e);}
   }).catch(function(e){console.warn('협정 기록 풀기 실패',e);});
 }
 async function encodeComboHistForPush(){
@@ -16848,7 +16886,7 @@ function checkRefYMNoticeOnBoot(){
         try{var inp=document.getElementById('in-기준월');if(inp){inp.scrollIntoView({block:'center'});inp.focus();}}catch(e){}
       };
     },600);
-  }catch(e){}
+  }catch(e){logErr('checkRefYMNoticeOnBoot',e);}
 }
 function boot(){
   // 2026-11-11: 중복 실행 방지 — 시작 Pull 대기 중 로그인하면 doLogin()과 initAuthFlow()가 각각 boot()를 불러
@@ -16918,8 +16956,8 @@ async function initAuthFlow(){
   if(_unsynced){
     var _choice=await askUnsyncedLocalChoice(_unsynced);
     if(_choice==='push'){
-      var _uid='';try{var _ss=getSession();_uid=(_ss&&_ss.id)||localStorage.getItem(LAST_LOGIN_UID_KEY)||'';}catch(e){}
-      try{await gistPushNow({uid:_uid});}catch(e){}
+      var _uid='';try{var _ss=getSession();_uid=(_ss&&_ss.id)||localStorage.getItem(LAST_LOGIN_UID_KEY)||'';}catch(e){logErr('initAuthFlow',e);}
+      try{await gistPushNow({uid:_uid});}catch(e){logErr('initAuthFlow',e);}
       if(window._gistLastPushOk){window._lastGistPullOkAt=Date.now();} // 로컬=클라우드 → 부팅 Pull 생략
       else{window._skipBootPull=true;alert('클라우드 올리기(Push)에 실패했습니다.\n이 기기 데이터는 그대로 유지됩니다. 로그인 후 ☁ 버튼의 [수동 Push]로 다시 시도하세요.');}
       _unsynced='done';
@@ -16928,7 +16966,7 @@ async function initAuthFlow(){
   // 새 기기에서는 로그인 화면이 뜨는 시점에 아직 클라우드 계정목록을 받아오기 전이라
   // 로컬에 있는 계정 외 다른 기기에서 만든 계정은 로그인이 안 됐음.
   // 로그인 판정 전에 먼저 Pull해서 최신 계정목록을 확보함(실패해도 기본계정으로는 로그인 가능하도록 무시).
-  if(_unsynced!=='done'){ try{ await gistPull(); }catch(e){} }
+  if(_unsynced!=='done'){ try{ await gistPull(); }catch(e){logErr('initAuthFlow',e);} }
   var sess=getSession();
   if(window._appBooted)return; // Pull 대기 중 이미 로그인해서 doLogin()이 boot()를 실행한 경우
   updateLoginSetupMode(); // 2026-11-12: Pull 후에도 최고관리자 계정이 없으면(새 설치) 최고관리자 비밀번호 설정 화면
@@ -17008,7 +17046,7 @@ function enableModalDrag(){
             if(!confirm('클라우드 동기화(Push)에 실패했습니다.\n지금 전환하면 저장되지 않은 변경이 사라질 수 있습니다. 그래도 전환할까요?'))return;
           }
         }
-      }catch(e){}
+      }catch(e){logErr('switchMode',e);}
     }
     try{sessionStorage.setItem(VM_KEY,target);}catch(e){}
     location.reload();
