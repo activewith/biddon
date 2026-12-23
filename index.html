@@ -12896,6 +12896,7 @@ function refreshBidStats(){
     _e7El.style.color='';
   }
   $('#o-50억').style.color=c.투찰률미달?'#dc2626':'';
+  $('#o-50억-label').textContent=c.isLH?'LH 기준':'기준 구분'; // 기본값으로 되돌린 뒤 아래에서 기관·구간별로 덮어씀
   if(c.소액구간){
     $('#o-50억').textContent=c.소액구간.label+' ('+(c.실적면제?'실적 평가 없음':(c.isJija?'추정가격 3년실적×':c.isLH?'공사예정금액×':'기초금액×')+TRIM3(c.isLH?c.lh배수:c.H6))+' / 투찰률 '+TRIMDEC(c.H7*100,3)+'%'+(c.접근성필요?' / 접근성 1점 확인':'')+')'+(c.투찰률미달?' ⚠ 89.745% 미만 — 가격점수 부족으로 탈락':'');
     $('#o-50억-label').textContent=(c.적격기준방식||'조달청')+' 10억 미만';
@@ -12914,7 +12915,7 @@ function refreshBidStats(){
     $('#o-50억').textContent=c.is10억?'예 (기초금액×1)':'아니오 (기초금액×0.5)';
     $('#o-50억-label').textContent='한전 기준(10억)';
   } else {
-    $('#o-50억').textContent=c.is50억?'예 (배수2 / 87.495%)':'아니오 (배수1 / 88.745%)';
+    $('#o-50억').textContent=c.is50억?'예 (배수'+(c.isLH?c.lh배수:2)+' / 87.495%)':'아니오 (배수1 / 88.745%)';
     if(!c.isJija&&!c.isLH)$('#o-50억-label').textContent='기준 구분';
   }
   var _시평Stat=$('#stat-시평제한');if(_시평Stat)_시평Stat.style.display=c.isKEPCO?'none':'';

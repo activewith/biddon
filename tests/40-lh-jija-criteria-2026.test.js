@@ -94,3 +94,11 @@ test('LH 점수계산 팝업: 10억 미만도 구간 배점으로 열림', () =>
   const t = w.document.getElementById('lh-pop-overlay').textContent;
   assert.match(t, /별표5 8천만~3억/); assert.match(t, /총점 95\.00점/);
 });
+test('구간 표시 제목이 이전 공고의 값으로 남지 않음', () => {
+  const L = () => w.document.getElementById('o-50억-label').textContent;
+  setup('LH', 5e8); ev('refreshBidStats()'); assert.equal(L(), 'LH 10억 미만');
+  for (const o of ['LH', '조달청', '지자체', '도로공사']) {
+    setup('LH', 5e8); ev('refreshBidStats()');
+    setup(o, 6e9); ev('refreshBidStats()'); assert.doesNotMatch(L(), /10억 미만/, o);
+  }
+});
