@@ -2381,7 +2381,11 @@ var SAFETY_BONUS_TABLE={
   '철도7A':{KOSHA:0,ISO:0},
   '_default':{KOSHA:2.0,ISO:1.6} // 별표7A(조달청) — type이 위 키에 없을 때
 };
+// 2026-12-23: 도로공사 「유지보수 통합공종 단가계약 적격심사 세부기준」에는 신인도 항목이 없음 — 공고문분석 개별항목
+// '유지보수통합'이 해당이면 도로공사 신인도(일자리·안전보건)를 모두 0으로 계산한다. 적격기준이 도로공사일 때만 유효.
+function 신인도미적용공고(b){b=b||state.bid||{};return b.적격기준==='도로공사'&&!!b.유지보수통합;}
 function calcSafetyBonus(system,type){
+  if((type==='DoRo6'||type==='DoRo7A')&&신인도미적용공고())return 0;
   var ps=parseSafetySystem(system);
   if(!ps.valid||!ps.type)return 0;
   var row=SAFETY_BONUS_TABLE[type]||SAFETY_BONUS_TABLE['_default'];
@@ -4174,7 +4178,7 @@ const 적격기준_도로공사 = {
   srType: function(is50억){ return is50억?'DoRo6':'DoRo7A'; },
   // 50억+(DoRo6)만 raw×비율로 축소, 50억 미만(DoRo7A)은 raw 그대로(축소 없음) — calcSafetyBonus 주석의
   // "도로공사 50억+: KOSHA/ISO 1점×30%=0.3 / 50억미만: KOSHA/ISO 모두 +1.0"과 같은 축소 패턴.
-  jobBonusRatio: function(raw,is50억){ return is50억?Math.round(raw*JOB_BONUS_RATIO_TABLE.도로공사*100)/100:raw; },
+  jobBonusRatio: function(raw,is50억){ return 신인도미적용공고()?0:is50억?Math.round(raw*JOB_BONUS_RATIO_TABLE.도로공사*100)/100:raw; },
   safetyBonus: function(system,is50억){ return calcSafetyBonus(system,this.srType(is50억)); },
   econScore: 적격기준_조달청.econScore,
   judge: 적격기준_조달청.judge
@@ -6397,6 +6401,7 @@ function 개별항목요약(b,c){
     if(b.한전전문자격){var _spec=kepcoSpecLabel(b.한전전문자격);if(_spec)out.push(_spec);}
     if(Number(b.한전사정가격)>0)out.push('사정가격'+eok(b.한전사정가격));
   }
+  if(신인도미적용공고(b))out.push('유지보수통합(신인도0)');
   if(b.주공정예정기간)out.push('주공정'+주공정요약(b.주공정예정기간));
   return out;
 }
@@ -6625,7 +6630,7 @@ function calcSlot(combo,calc){
       }
     }
     // 지자체 모드: 감점 수동 override 시 자동계산값 대신 사용자가 입력한 값 적용 (_감점Override는 위에서 이미 선언)
-    var _신인도적용=calc.isJija?0:신인도;  // 지자체: 모든 구간(별표4/3/2/1) 신인도(가점) 항목 미적용
+    var _신인도적용=(calc.isJija||신인도미적용공고())?0:신인도;  // 지자체: 모든 구간(별표4/3/2/1) 신인도(가점) 항목 미적용
     var _감점적용=calc.isJija?(_감점Override?감점:실효감점):감점;
     return Object.assign({},s,{
       실적:실적,시평액:시평,  // 2026-08-11: 라이브 재계산된 값으로 동기화(표시·합산 모두 이 값을 써야 함)
@@ -9410,6 +9415,8 @@ function extractBidFields(t){
   (function(){
     var v=parseTechReqText(t);if(v)r.기술자요구=v;
   })();
+  // 2026-12-23: 도로공사 「유지보수 통합공종 단가계약 적격심사 세부기준」 적용 공고 — 신인도 항목 없음
+  if(/유\s*지\s*보\s*수\s*(?:공\s*사\s*)?통\s*합\s*공\s*종\s*단\s*가\s*계\s*약/.test(t))r.유지보수통합='해당';
   m=t.match(/실적\s*배수\s*[：:\s]?\s*(\d(?:\.\d+)?)\s*배/);
   if(m)r.배수=Number(m[1]);
   _tryKW(t,'배수',r);
@@ -9781,7 +9788,7 @@ function noBidReason(name){
 }
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
-  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',기술자요구:'기술자 요구',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
+  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',기술자요구:'기술자 요구',유지보수통합:'유지보수통합(신인도0)',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
   var root=MODAL_ROOT;
   if(keys.length===0){
     root.innerHTML='<div class="modal-back"><div class="modal" style="min-width:400px">'+
@@ -9839,7 +9846,7 @@ function showPdfResultModal(found,preview){
         '<button type="button" data-pdf-region-add style="font-size:11px;padding:2px 6px;line-height:1;border:1px solid #f59e0b;border-radius:3px;background:#fffbeb;color:#b45309;cursor:pointer">＋</button>'+
       '</div>';
     }
-    if(k==='한전변전'||k==='한전케이블'||k==='한전기자재'){
+    if(k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='유지보수통합'){
       return '<select data-pdf-manual="'+k+'" style="'+st+'"><option value="">직접선택</option><option value="해당">해당</option><option value="미해당">미해당</option></select>';
     }
     if(k==='한전전문자격'){
@@ -9873,7 +9880,7 @@ function showPdfResultModal(found,preview){
       var k=el.dataset.pdfManual;
       var raw=(el.value||'').trim();
       if(!raw)return;
-      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'||k==='기술자요구'){found[k]=raw;}
+      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'||k==='기술자요구'||k==='유지보수통합'){found[k]=raw;}
       else{var num=Number(raw.replace(/,/g,''));if(!isNaN(num))found[k]=num;}
     });
     var _regSel=Array.prototype.map.call(document.querySelectorAll('[data-pdf-region-idx]'),function(e){return e.value.trim();}).filter(Boolean);
@@ -9908,7 +9915,7 @@ function showPdfResultModal(found,preview){
         '<button type="button" data-pdf-region-add style="font-size:11px;padding:2px 6px;line-height:1;border:1px solid #93c5fd;border-radius:3px;background:#eff6ff;color:#1d4ed8;cursor:pointer">＋</button>'+
       '</div>';
     }
-    if(k==='한전변전'||k==='한전케이블'||k==='한전기자재'){
+    if(k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='유지보수통합'){
       var _cb=found[k]||'';
       return '<select data-pdf-manual="'+k+'" style="'+st+'"><option value=""'+(_cb?'':' selected')+'>직접선택</option><option value="해당"'+(_cb==='해당'?' selected':'')+'>해당</option><option value="미해당"'+(_cb==='미해당'?' selected':'')+'>미해당</option></select>';
     }
@@ -9963,6 +9970,9 @@ function showPdfResultModal(found,preview){
   if(found.송전자격&&!individualKeys.includes('전원자격'))individualKeys.push('전원자격');
   // 2026-12-09: 철도공단은 기술자 요구 행을 항상 표시(미검출이면 직접입력, 비워두면 '요구 없음' → 기술점수 평가 제외·만점)
   if(found.적격기준==='철도공단'&&!individualKeys.includes('기술자요구'))individualKeys.push('기술자요구');
+  // 2026-12-23: 도로공사는 유지보수통합 행을 항상 표시(미검출이면 해당/미해당 직접선택), 다른 기준에서는 표시하지 않음
+  if(found.적격기준==='도로공사'&&!individualKeys.includes('유지보수통합'))individualKeys.push('유지보수통합');
+  if(found.적격기준!=='도로공사')individualKeys=individualKeys.filter(function(k){return k!=='유지보수통합';});
   function _buildIndividualRows(){
     return individualKeys.map(function(k){
       return '<tr><td style="padding:4px 8px"><input type="checkbox" data-pdf-key="'+k+'"'+(_rowChecked(k)?' checked':'')+'></td>'+
@@ -10181,6 +10191,7 @@ function showPdfResultModal(found,preview){
     if(found.한전분담비율)state.bid.한전분담비율=found.한전분담비율; // 참고용 원본 보존
     if(found.적격기준==='한전'&&!found.한전사정가격)state.bid.한전사정가격=null; // 2026-10-27: 새 공고에 사정가격이 없으면 이전 값 해제(추정×1.1로 대체)
     state.bid.기술자요구=false;state.bid._기술자요구이전=null; // 2026-12-09: 새 공고 반영 시 기본은 '요구 없음' — 아래 '기술자 요구' 행이 체크+값 있을 때만 켬
+    state.bid.유지보수통합=false; // 2026-12-23: 이전 공고 값 해제(체크된 행이 '해당'일 때만 켬)
     state.bid.송전자격=null;state.bid.전원자격=false; // 2026-12-03: 새 공고 반영 시 이전 공고의 입찰참가자격 요구 해제(아래 체크된 행만 다시 켬)
     if(found.적격기준==='국방부')state.bid.국방실적공고=false; // 2026-12-07: 새 공고 반영 시 이전 공고의 실적공고 체크 해제
     if(found.적격기준==='한전'&&!found.주공정예정기간)state.bid.주공정예정기간=null; // 새 공고에 기간이 없으면 이전 공고의 값이 남지 않도록 해제
@@ -10245,6 +10256,7 @@ function showPdfResultModal(found,preview){
       }
       else if(k==='주공정예정기간'){state.bid.주공정예정기간=String(v);}
       else if(k==='한전변전'){state.bid.한전변전가점=(v==='해당');}
+      else if(k==='유지보수통합'){state.bid.유지보수통합=(v==='해당');}
       else if(k==='한전케이블'){state.bid.한전케이블=(v==='해당');}
       else if(k==='한전전문자격'){state.bid.한전전문자격=parseKepcoSpecReq(v);}
       else if(k==='송전자격'){state.bid.송전자격=parseSongjeonReq(v);}
@@ -13239,7 +13251,7 @@ function bind(){
     }
     // ※ 업계평균부채비율/유동비율은 초기화 제외 (공고와 무관한 상시 설정값)
     Object.assign(state.bid,{시평제한:null,분담시평:null,기초금액:null,기초배율:null,추정가격:null,배수:null,투찰률:null,투찰배수:1.02,A값:null,사정률기준:'0',
-      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기술자요구:null,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
+      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기술자요구:null,유지보수통합:false,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
     (function(){var _rm=$('#in-기준월');if(_rm)_rm.value=state.bid._기준월;})(); // 2026-08-27: 공고 초기화 시 기준월도 이번 달로 리셋(재확인 필요)
     refreshDbFixedSelect(); // DB기준 드롭다운도 기본값(갱신후)으로 리셋(사용자 확정)
     (function(){var _gR=$('#in-공종');if(_gR)_gR.value='전기';var _lR=$('#o-공종-label');if(_lR)_lR.textContent='전기';syncAvgRatios('전기');})();
@@ -13294,8 +13306,8 @@ function bind(){
                 pct='<span class="sr-pct">('+TRIMDEC(_mpct)+'% | <span style="color:'+_col2+';font-weight:700">('+_cStr2+')'+(_gradeSufS?' '+_gradeSufS:'')+'</span>)</span>';
               } else {
                 var _rj=Number(cc.일자리가점!=null?cc.일자리가점:(cc.신인도||0));
-                var _ja=dropType==='6'?Math.round(_rj/3*100)/100:_rj;
-                var _sb=calcSafetyBonus(cc.안전보건시스템||'',dropType);
+                var _ja=신인도미적용공고()?0:dropType==='6'?Math.round(_rj/3*100)/100:_rj;
+                var _sb=신인도미적용공고()?0:calcSafetyBonus(cc.안전보건시스템||'',dropType);
                 var _sn=ROUND3(_ja+_sb-_effD2.value);
                 var _sns=(_sn>0?'+':'')+TRIM3(_sn);
                 pct='<span class="sr-pct">('+TRIMDEC(_mpct)+'% | '+_sns+(_gradeSufS?' '+_gradeSufS:'')+')</span>';
