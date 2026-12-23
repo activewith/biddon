@@ -4233,6 +4233,9 @@ function renderGenericSolo(calc){
     '<b style="color:#9a3412">'+(open?'▾':'▸')+' 🏢 자사 단독 판정 ('+esc(b.적격기준||'')+')</b>'+
     (list.length?'<span class="small" style="color:'+(okN?'#047857':'#b91c1c')+';font-weight:700">통과 '+okN+' / '+list.length+'개사</span>':'')+
     '</div>';
+  // 2026-12-23: 단독으로 반영한 공고에 협정 조합을 구성하면 지역의무지분·최소지분율 판정이 빠지므로 알린다
+  if(b.단독진행&&(b.지역의무지분==null||b.지역의무지분==='')&&(state.combos||[]).some(_comboJoint))
+    head+='<div id="solo-coop-warn" class="small" style="color:#dc2626;font-weight:700;margin-bottom:6px">⚠ 단독으로 반영한 공고입니다 — 지역의무지분이 비어 있어 협정 조합의 의무지분 미달을 판정하지 못합니다. 공고입력에서 지역의무지분·최소지분율을 입력하세요.</div>';
   if(!open){root.innerHTML=head;_bindGenericSolo(root);return;}
   if(!(calc.E5>0)){root.innerHTML=head+'<div class="small" style="color:#6b7280">추정가격을 입력하면 판정합니다.</div>';_bindGenericSolo(root);return;}
   var E6=kepcoAwareE6(calc);
@@ -9693,6 +9696,12 @@ function extractBidFields(t){
   // 공고문 뒷부분의 무관한 숫자("2인 이상", "N개 업체 이내" 등)를 잘못 잡은 값이므로 모두 제거한다.
   if(/공\s*동\s*(?:도급|수급|계약)[^\n]{0,30}?해\s*당\s*(?:사\s*항\s*)?(?:이\s*)?없\s*음/.test(t)){
     delete r.구성업체수;delete r.지역의무지분;delete r.최소지분율;
+    r.공동도급불가='해당사항 없음';
+  }
+  // 2026-12-23: "공동계약 : 불가/불허/허용하지 않음" — '분담이행방식은 불허', '중복 결성 불가' 같은 일부 제한 문구는 해당하지 않도록 바로 이어지는 표현만 본다.
+  else if(/공\s*동\s*(?:도\s*급|수\s*급|계\s*약)(?:\s*계약)?(?:\s*에?\s*관한\s*사항)?\s*(?:허용\s*)?(?:여부|[은는이가을를])?\s*[:：]?\s*(?:불\s*가(?!피)|불\s*허|허용\s*하지\s*(?:않|아니)|허용\s*안)/.test(t)){
+    delete r.구성업체수;delete r.지역의무지분;delete r.최소지분율;
+    r.공동도급불가='공동계약 불허';
   }
   return r;
 }
@@ -9908,6 +9917,39 @@ function noBidReason(name){
   return noBidGroups(state.settings&&state.settings.참여불가).filter(function(g){return g.every(function(k){return n.indexOf(f(k))>=0;});})
     .map(function(g){return g.map(function(k){return '"'+k+'"';}).join(' + ');}).join(', ');
 }
+// ── 2026-12-23: 협정(공동도급) 항목 필요 여부 — 반영 전 분석값으로 자사 단독 판정을 미리 돌려 본다 ──
+// 판정식은 화면의 '자사 단독 판정' 표와 같은 genericSoloScore. state.bid를 임시 사본으로 바꿔 계산하고 원래대로 돌린다(저장·화면 변경 없음).
+// vals: 분석값(수기 입력 포함), skip: 체크 해제돼 반영되지 않을 항목. 판정에 필요한 값이 모자라면 null.
+var PDF_COOP_KEYS=['지역의무지분','최소지분율','구성업체수'];
+function pdfSoloPreview(vals,skip){
+  skip=skip||{};var b0=state.bid,b=Object.assign({},b0);
+  var has=function(k){var v=vals[k];return !skip[k]&&v!=null&&v!==''&&!(Array.isArray(v)&&!v.length);};
+  ['추정가격','기초금액','시평제한','분담시평','A값','lh지분율기준','lh순공사원가','배수','투찰률','적격기준'].forEach(function(k){if(has(k))b[k]=vals[k];});
+  if(has('지역선택'))b.지역선택=[].concat(vals.지역선택);
+  if(has('공종'))b.공종=normGongjong(vals.공종);
+  b.기술자요구=has('기술자요구')?(String(vals.기술자요구).trim()||false):false;
+  b.유지보수통합=has('유지보수통합')&&vals.유지보수통합==='해당';
+  b.송전자격=has('송전자격')?parseSongjeonReq(vals.송전자격):null;
+  b.전원자격=has('전원자격')&&/전\s*원/.test(String(vals.전원자격));
+  // 지역이 비면 '지역 제한 없음'으로 계산돼 잘못 통과하므로 판정하지 않는다
+  // (이 탭에 남아 있는 이전 공고의 값으로 판정하지 않도록 분석값 자체에 네 항목이 모두 있어야 한다)
+  if(['추정가격','적격기준','공종','지역선택'].some(function(k){var v=vals[k];return v==null||v===''||(Array.isArray(v)&&!v.length);})||!(Number(b.추정가격)>0)||!(b.지역선택&&b.지역선택.length))return null;
+  try{
+    state.bid=b;syncAvgRatios(b.공종);
+    return withLegacyDBIfNeeded(function(){
+      var calc=calcBid();if(!genericSoloApplies(calc))return null;
+      var regs=getRegionList(),notes=[];
+      var res=state.db.filter(function(c){return c.is자사&&regionMatchCo(regs,c);}).map(function(c){return{c:c,s:genericSoloScore(c,calc)};});
+      var ok=res.filter(function(x){return x.s.ok;});
+      if(ok.some(function(x){return x.s.row.단독시평예외;}))notes.push('시평이 투찰금액 미만인 업체 있음 — 입찰참가자격의 시평 조건 확인');
+      if(calc.접근성필요)notes.push('접근성 1점이 없으면 94점으로 탈락 — 직접 확인');
+      if(calc.투찰률미달)notes.push('투찰률 89.745% 미만이면 탈락');
+      return{ok:ok.map(function(x){return x.c.업체명;}),bad:res.filter(function(x){return !x.s.ok;}).map(function(x){return x.c.업체명;}),notes:notes};
+    });
+  }catch(e){console.warn('협정 필요 여부 판정 실패',e);return null;}
+  finally{state.bid=b0;}
+}
+function _comboJoint(cb){return !cb.비교&&(cb.slots||[]).filter(function(s){return s&&(s.업체명||'').trim()&&!isDamGrp(s.grp);}).length>1;}
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
   var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',기술자요구:'기술자 요구',유지보수통합:'유지보수통합(신인도0)',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
@@ -9931,7 +9973,7 @@ function showPdfResultModal(found,preview){
   // 그 외 미검출 항목은 버튼을 막지 않고, 대신 추출값 칸을 직접입력 가능한 입력란으로 대체한다.
   var commonKeys=(found.적격기준==='한전'||found.적격기준==='국방부')?['공종','지역선택','추정가격','기초금액','적격기준','투찰률','A값']:['공종','지역선택','추정가격','기초금액','지역의무지분','최소지분율','구성업체수','적격기준','투찰률','A값'];
   var fallbackKeys={기초금액:1,A값:1}; // 미검출이어도 "미정"으로 표시하고 버튼을 막지 않음
-  var excludeKeys=['입찰불가지역','공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','한전분담비율'];
+  var excludeKeys=['공동도급불가','입찰불가지역','공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','한전분담비율'];
   if(found.적격기준==='한전')excludeKeys=excludeKeys.concat(['시평제한','분담시평']);
   if(found.적격기준==='국방부')excludeKeys=excludeKeys.concat(['지역의무지분','최소지분율','구성업체수']); // 2026-12-07: 국방부는 공동계약 없음 — 공동도급 항목을 필수·개별항목 어디에도 표시하지 않음
   var _regionList=getRegionMasterList();
@@ -9997,16 +10039,17 @@ function showPdfResultModal(found,preview){
     if(cur&&opts.indexOf(cur)<0)opts.unshift(cur);
     return '<select data-pdf-manual="'+k+'" style="'+st+'"><option value="">직접선택</option>'+opts.map(function(o){return '<option value="'+esc(o)+'"'+(o===cur?' selected':'')+'>'+esc(o)+'</option>';}).join('')+'</select>';
   }
-  function _syncManualIntoFound(){
+  function _syncManualIntoFound(into){
+    var found_=into||found;
     document.querySelectorAll('[data-pdf-manual]').forEach(function(el){
       var k=el.dataset.pdfManual;
       var raw=(el.value||'').trim();
       if(!raw)return;
-      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'||k==='기술자요구'||k==='유지보수통합'){found[k]=raw;}
-      else{var num=Number(raw.replace(/,/g,''));if(!isNaN(num))found[k]=num;}
+      if(k==='공종'||k==='적격기준'||k==='주공정예정기간'||k==='한전변전'||k==='한전케이블'||k==='한전기자재'||k==='한전전문자격'||k==='송전자격'||k==='전원자격'||k==='기술자요구'||k==='유지보수통합'){found_[k]=raw;}
+      else{var num=Number(raw.replace(/,/g,''));if(!isNaN(num))found_[k]=num;}
     });
     var _regSel=Array.prototype.map.call(document.querySelectorAll('[data-pdf-region-idx]'),function(e){return e.value.trim();}).filter(Boolean);
-    if(_regSel.length)found.지역선택=Array.from(new Set(_regSel));
+    if(_regSel.length)found_.지역선택=Array.from(new Set(_regSel));
   }
   function _editableInput(k){
     var st='width:100%;box-sizing:border-box;padding:2px 4px;border:1px solid #93c5fd;border-radius:3px;font-size:12px;background:#eff6ff;color:#111827';
@@ -10074,7 +10117,7 @@ function showPdfResultModal(found,preview){
   }
   function _buildCommonRows(){
     return commonKeys.map(function(k){
-      return '<tr><td style="padding:4px 8px"><input type="checkbox" data-pdf-key="'+k+'"'+(_rowChecked(k)?' checked':'')+'></td>'+
+      return '<tr data-pdf-row="'+k+'"><td style="padding:4px 8px"><input type="checkbox" data-pdf-key="'+k+'"'+(_rowChecked(k)?' checked':'')+'></td>'+
              '<td style="padding:4px 8px;color:var(--muted);font-size:12px">'+esc(labels[k]||k)+'</td>'+
              _rowValueCell(k)+'</tr>';
     }).join('');
@@ -10118,6 +10161,7 @@ function showPdfResultModal(found,preview){
     '</div>'+
     '<div style="font-size:12px;font-weight:700;color:#1d4ed8;margin:4px 0">공통(필수)항목</div>'+
     '<table style="width:100%;border-collapse:collapse;font-size:13px"><thead><tr><th style="width:32px"></th><th class="l">항목</th><th class="l">추출값</th></tr></thead><tbody id="m-pdf-common-tbody">'+commonRows+'</tbody></table>'+
+    '<div id="m-pdf-coop" style="display:none"></div>'+
     _kepcoPerfInputBlockHtml(found)+
     (individualRows?(
     '<div style="font-size:12px;font-weight:700;color:#374151;margin:12px 0 4px">개별항목</div>'+
@@ -10136,7 +10180,40 @@ function showPdfResultModal(found,preview){
     var picked=Array.prototype.some.call(document.querySelectorAll('[data-pdf-region-idx]'),function(e){return !!e.value;});
     return !picked&&blockedRegionsOf(found.지역선택).length>0;
   }
+  // 2026-12-23: 협정 항목(지역의무지분·최소지분율·구성업체수) 표시 여부
+  //  - 공고가 공동도급 불가이거나 자사가 단독 통과하면, 공고문에서 검출되지 않은 협정 항목을 빼고 필수에서도 제외한다.
+  //  - 검출된 값은 그대로 표시·반영한다(나중에 협정을 구성할 때 지역의무지분 판정이 빠지지 않도록).
+  //  - 이 탭에 같은 공고의 협정 조합이 이미 있으면 기본을 '협정'으로 둔다. 버튼으로 언제든 전환.
+  var coopMissing=PDF_COOP_KEYS.filter(function(k){return commonKeys.indexOf(k)>=0&&!_hasVal(k);});
+  var coopChoice=(found.공고번호&&found.공고번호===state.bid.공고번호&&(state.combos||[]).some(_comboJoint))?'joint':null; // 사용자가 고른 값(null=자동)
+  var coopSolo=false; // true = 협정 항목 제외 상태
+  function _updateCoop(){
+    var box=document.getElementById('m-pdf-coop');if(!box)return;
+    var draft=Object.assign({},found),skip={};_syncManualIntoFound(draft);
+    document.querySelectorAll('[data-pdf-key]').forEach(function(cb){if(!cb.checked)skip[cb.dataset.pdfKey]=1;});
+    var isGen=commonKeys.indexOf('지역의무지분')>=0&&draft.적격기준!=='한전'&&draft.적격기준!=='국방부';
+    var pv=isGen&&!_isRegionBlocked()?pdfSoloPreview(draft,skip):null;
+    var canSolo=isGen&&(!!found.공동도급불가||!!(pv&&pv.ok.length));
+    coopSolo=canSolo&&coopMissing.length>0&&coopChoice!=='joint';
+    coopMissing.forEach(function(k){
+      var tr=document.querySelector('[data-pdf-row="'+k+'"]');if(!tr)return;
+      var was=tr.style.display==='none';tr.style.display=coopSolo?'none':'';
+      var cb=tr.querySelector('[data-pdf-key]'),inp=tr.querySelector('[data-pdf-manual]');
+      if(coopSolo)cb.checked=false;else if(was)cb.checked=!!(inp?inp.value.trim():_hasVal(k));
+    });
+    if(!canSolo){box.style.display='none';box.innerHTML='';return;}
+    var who=pv&&pv.ok.length?'자사 단독 적격 통과: <b>'+pv.ok.map(esc).join(', ')+'</b>'+(pv.bad.length?' <span style="color:#6b7280">(미달: '+pv.bad.map(esc).join(', ')+')</span>':''):(found.공동도급불가?'<span style="color:#b91c1c">단독 적격을 통과하는 자사 없음</span>':'');
+    box.style.cssText='border:1px solid #86efac;background:#f0fdf4;color:#166534;border-radius:6px;padding:6px 8px;margin:6px 0 0;font-size:12px;line-height:1.6';
+    box.innerHTML=(found.공동도급불가?'<div><b>공고문: 공동도급 불가</b> ('+esc(found.공동도급불가)+')</div>':'')+(who?'<div>'+who+'</div>':'')+
+      (pv?pv.notes.map(function(n){return '<div style="color:#b45309">⚠ '+esc(n)+'</div>';}).join(''):'')+
+      (!coopMissing.length?'<div>공고문에서 검출된 협정 항목은 그대로 반영합니다.</div>':
+      '<div style="display:flex;align-items:center;justify-content:space-between;gap:8px"><span>'+(coopSolo?'협정 항목 제외: '+coopMissing.map(function(k){return labels[k].replace('(%)','');}).join(', '):'협정 진행 — 협정 항목 입력 필요')+'</span>'+
+      '<button type="button" class="btn btn-sm btn-ghost" id="m-pdf-coop-toggle" style="white-space:nowrap">'+(coopSolo?'협정으로 진행':'단독으로 진행')+'</button></div>');
+    var tg=document.getElementById('m-pdf-coop-toggle');
+    if(tg)tg.onclick=function(){coopChoice=coopSolo?'joint':'solo';_updateApplyBtnState();};
+  }
   function _updateApplyBtnState(){
+    _updateCoop();
     var regionBlocked=_isRegionBlocked();
     var warn=document.getElementById('m-pdf-region-block');
     if(warn)warn.style.display=regionBlocked?'':'none';
@@ -10145,6 +10222,7 @@ function showPdfResultModal(found,preview){
     // 값이 채워지면 자동으로 다시 활성화됨.
     var blocked=regionBlocked||commonKeys.some(function(k){
       if(fallbackKeys[k])return false;
+      if(coopSolo&&coopMissing.indexOf(k)>=0)return false; // 단독 진행: 협정 항목은 필수 아님
       if(_hasVal(k))return false;
       if(k==='지역선택'){
         var r1=document.querySelector('[data-pdf-region-idx="1"]');
@@ -10159,6 +10237,7 @@ function showPdfResultModal(found,preview){
     applyBtn.style.opacity=blocked?'.7':'';
   }
   function _bindDynamicInputs(){
+    document.querySelectorAll('[data-pdf-key]').forEach(function(cb){cb.addEventListener('change',_updateApplyBtnState);});
     document.querySelectorAll('[data-pdf-manual]').forEach(function(el){
       el.addEventListener('input',function(){
         var k=el.dataset.pdfManual;
@@ -10313,6 +10392,8 @@ function showPdfResultModal(found,preview){
     if(found.한전분담비율)state.bid.한전분담비율=found.한전분담비율; // 참고용 원본 보존
     if(found.적격기준==='한전'&&!found.한전사정가격)state.bid.한전사정가격=null; // 2026-10-27: 새 공고에 사정가격이 없으면 이전 값 해제(추정×1.1로 대체)
     state.bid.기술자요구=false;state.bid._기술자요구이전=null; // 2026-12-09: 새 공고 반영 시 기본은 '요구 없음' — 아래 '기술자 요구' 행이 체크+값 있을 때만 켬
+    state.bid.단독진행=coopSolo; // 2026-12-23
+    if(coopSolo)coopMissing.forEach(function(k){if(k==='구성업체수')return;state.bid[k]=null;var _ce=$('#in-'+k);if(_ce)_ce.value='';}); // 이전 공고의 협정 값이 남지 않도록 해제
     state.bid.유지보수통합=false; // 2026-12-23: 이전 공고 값 해제(체크된 행이 '해당'일 때만 켬)
     state.bid.송전자격=null;state.bid.전원자격=false; // 2026-12-03: 새 공고 반영 시 이전 공고의 입찰참가자격 요구 해제(아래 체크된 행만 다시 켬)
     if(found.적격기준==='국방부')state.bid.국방실적공고=false; // 2026-12-07: 새 공고 반영 시 이전 공고의 실적공고 체크 해제
@@ -10403,7 +10484,7 @@ function showPdfResultModal(found,preview){
     }
     save();refreshBidStats();refreshCombos();updateBidNameLabel();renderBidScreenTabs();root.innerHTML='';
     if(_rebidDone){toast('공고 정보 + 취소공고 조합 '+rebidItem.combos.length+'개 반영 완료','ok');try{gistPushNow();}catch(e){}}
-    else{toast('공고 정보 반영 완료','ok');if(biddaiComposeOn())setTimeout(openBiddaiComposeModal,30);} // 2026-12-17 BiddAI 자동구성
+    else{toast('공고 정보 반영 완료','ok');if(biddaiComposeOn()&&!(coopSolo&&coopMissing.indexOf('지역의무지분')>=0))setTimeout(openBiddaiComposeModal,30);} // 2026-12-17 BiddAI 자동구성
     checkBaseRegion(_bcPrev);
   }
 }
