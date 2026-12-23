@@ -3226,6 +3226,7 @@ function calcEconScore(dbEntry,calc,공종Override){
   var rU=_fU1?econForcedLiqRatio(_fU1):(Number(_pd.유동비율)/avgU)*100;
   if(isNaN(rD)||isNaN(rU))return null;
   var yr=calcYears(_pd.공사업등록일);
+  if(calc&&calc.소액구간)return jodalSmallEcon(calc.소액구간,rD,rU,yr,_fD1,_fU1); // 2026-12-23 조달청 10억 미만
   // ── 지자체는 econScore 시그니처가 다름(E5 대신 jijaTier가 필요) — 그릇(적격모듈)과 별개로 기존 방식 유지 ──
   if(isJija&&jijaTier>0)return 적격기준_지자체.econScore(rD,rU,yr,jijaTier);
   // ── 그 외 기관(조달청/LH/철도공단/도로공사/수자원공사 등)은 전부 (rD,rU,yr,E5) 시그니처를 공유하므로
@@ -3271,10 +3272,56 @@ function creditGradeScore(grade){
   if(['B+','B','B0','B-'].indexOf(g)>=0)return 34.0;
   return 30.0; // CCC+이하, CC, C, D
 }
-// 신용평가 기반 경영상태 감점 (15점 만점, 별표10 등급점수×15/35)
-function getCreditDeduction(c){
+// ████ SECTION: 조달청 추정가격 10억 미만 구간 (2026-12-23) ████
+// 근거: 조달청 시설공사 적격심사세부기준(2026-07-01 시행) 별표2·4·5·7(B공사)·8·9·10 — 전기·정보통신·소방 공사 기준.
+//  3억~10억  : 시공 15(5년실적÷(기초×1/2)) + 경영 15(별표7 B공사) + 가격 70−20×|90−비율|
+//  8천만~3억 : 시공 5(5년실적÷(기초×1/2))  + 경영 5(별표9)        + 가격 90−20×|90−비율|
+//  8천만 미만: 실적 평가 없음                + 경영 10(별표8)       + 가격 90−20×|90−비율|
+// 가격점수가 65/85점이 되려면 비율 89.75% 이상이어야 하므로(계수 20) 기본 투찰률은 89.745%(10억 이상은 88.745% 그대로).
+// 반영하지 않은 가점(모두 보수적으로 제외): 지역업체 가산(별표17), 여성·사회적·장애인기업 가산, 8천만 미만 특별신인도 2점.
+// 대상: 적격기준이 조달청이거나 조달청 기준을 그대로 쓰는 발주처(인천공항·사용자 추가 발주처·미선택).
+//       LH·도로공사·수자원공사·철도공단·지자체는 기준서 원문 대조 전이라 기존 계산을 유지한다.
+var JODAL_SMALL_RATE=0.89745;
+var JODAL_SMALL_NO_SIPY_LIMIT=500000000; // 제3조②4: 전기·정보통신·소방은 추정가격 5억 이상만 시평으로 시공비율 산정
+var JODAL_SMALL_TIERS=[
+  {key:'7B',label:'3억~10억',min:300000000,배수:0.5,배점:15,
+    부채:[{t:100,g:'A',s:7.0},{t:130,g:'B',s:6.2},{t:160,g:'C',s:5.4},{t:190,g:'D',s:4.6},{g:'E',s:3.8}],
+    유동:[{t:100,g:'A',s:7.0},{t:90,g:'B',s:6.2},{t:80,g:'C',s:5.4},{t:70,g:'D',s:4.6},{g:'E',s:3.8}],영업:true},
+  {key:'9',label:'8천만~3억',min:80000000,배수:0.5,배점:5,
+    부채:[{t:100,g:'A',s:3.0},{t:130,g:'B',s:2.7},{t:160,g:'C',s:2.4},{t:190,g:'D',s:2.1},{g:'E',s:1.8}],
+    유동:[{t:100,g:'A',s:2.0},{t:90,g:'B',s:1.8},{t:80,g:'C',s:1.6},{t:70,g:'D',s:1.4},{g:'E',s:1.2}],영업:false},
+  {key:'8',label:'8천만 미만',min:0,배수:0,배점:10,
+    부채:[{t:100,g:'A',s:5.0},{t:130,g:'B',s:4.5},{t:160,g:'C',s:4.0},{t:190,g:'D',s:3.5},{g:'E',s:3.0}],
+    유동:[{t:100,g:'A',s:5.0},{t:90,g:'B',s:4.5},{t:80,g:'C',s:4.0},{t:70,g:'D',s:3.5},{g:'E',s:3.0}],영업:false}
+];
+function jodalSmallTier(적격기준,E5){
+  if(!(E5>0)||E5>=LIMIT_10||resolveEligibilityModule(적격기준)!==적격기준_조달청)return null;
+  for(var i=0;i<JODAL_SMALL_TIERS.length;i++)if(E5>=JODAL_SMALL_TIERS[i].min)return JODAL_SMALL_TIERS[i];
+  return null;
+}
+// 등급 강제지정(A~E)은 이 구간 배점표에서도 같은 등급으로 계산한다.
+function _tierByGrade(table,g){for(var i=0;i<table.length;i++)if(table[i].g===g)return{g:g,s:table[i].s};return null;}
+function jodalSmallEcon(tier,rD,rU,yr,forceD,forceU){
+  var d=(forceD&&_tierByGrade(tier.부채,forceD))||_econTier(tier.부채,rD,'lt');
+  var u=(forceU&&_tierByGrade(tier.유동,forceU))||_econTier(tier.유동,rU,'gte');
+  var o=(tier.영업&&yr!=null)?영업등급7(yr):null;
+  return{type:tier.key,배점:tier.배점,부채:d,유동:u,영업:o,score:Math.round((d.s+u.s+(o?o.s:0))*1000)/1000,rD:rD,rU:rU,yr:yr};
+}
+// 별표10 '등급제한 이외 공사' 열: BB0 이상 35 / BB- 34.1 / B+~B- 33.3 / CCC+ 이하 30 → ×배점/35, 소수 둘째자리에서 반올림
+function jodalSmallCreditScore(tier,grade){
+  var b=creditGradeScore(grade);if(!b)return 0;
+  var raw=b>=35?35:b===34.5?34.1:b===34?33.3:30;
+  return Math.round(raw*tier.배점/35*10+1e-9)/10;
+}
+// 신용평가 기반 경영상태 감점 (15점 만점, 별표10 등급점수×15/35). calc가 조달청 10억 미만이면 그 구간 배점으로 환산.
+function getCreditDeduction(c,calc){
   var cr=parseCreditRating(c.신용평가||'');
   if(!cr||!cr.isValid)return null;
+  if(calc&&calc.소액구간){
+    var _ss=jodalSmallCreditScore(calc.소액구간,cr.grade);
+    if(!_ss)return null;
+    return{grade:cr.grade,expiry:cr.expiry,deduction:Math.round((calc.소액구간.배점-_ss)*100)/100,score:_ss};
+  }
   var baseScore=creditGradeScore(cr.grade);
   if(!baseScore)return null;
   var econScore=Math.round(baseScore*15/35*100)/100;
@@ -3284,10 +3331,10 @@ function getCreditDeduction(c){
 // 실효 감점: DB 감점 vs 신용평가 감점 중 더 낮은 것
 // 공종Override: calcEconScore와 동일 — 복합공종 통신/소방 슬롯의 경영상태 감점을 그 업종 기준으로 계산하려면 전달.
 function getEffectiveDeduction(c,calc,공종Override){
-  var credit=getCreditDeduction(c);
+  var credit=getCreditDeduction(c,calc);
   // calc가 주어지면 calcSlot과 동일하게 부채/유동비율 기반 경영상태 감점(별표6/7A, 50억 기준 반영)을 우선 사용
   var econ=calc?calcEconScore(c,calc,공종Override):null;
-  var raw=econ?Math.max(0,Math.round((15-econ.score)*1000)/1000):Math.abs(Number(c.감점)||0);
+  var raw=econ?Math.max(0,Math.round(((econ.배점||15)-econ.score)*1000)/1000):Math.abs(Number(c.감점)||0);
   // 신용평가는 경영상태비율 감점(raw>0)이 있을 때만 비교 적용
   if(raw>0&&credit!==null&&credit.deduction<raw)return{value:credit.deduction,method:'credit',grade:credit.grade,expiry:credit.expiry};
   return{value:raw,method:'ratio',grade:null,expiry:null};
@@ -3408,7 +3455,7 @@ const 적격기준_조달청 = {
   // (감점환산·순신인도는 그 함수들이 참조하는 calcSlot 로컬 변수라 여기서 직접 만들 수 없음 — 최신값은
   // 이 함수의 인자로 받고, 바뀐 값은 반환해서 호출부가 다시 반영하도록 함).
   judge: function(합산실적,E6,합산시평,E3,순신인도,감점환산,rescue){
-    var 실적OK=합산실적>E6;
+    var 실적OK=(E6==null)?true:(합산실적>E6); // E6=null: 실적 평가 없는 구간(조달청 8천만 미만)
     var 시평OK=(E3==null)?true:(합산시평>E3);
     var 신인도OK=순신인도>=0;
     if(실적OK&&시평OK&&!신인도OK){
@@ -4137,8 +4184,10 @@ function renderGenericSolo(calc){
   if(!open){root.innerHTML=head;_bindGenericSolo(root);return;}
   if(!(calc.E5>0)){root.innerHTML=head+'<div class="small" style="color:#6b7280">추정가격을 입력하면 판정합니다.</div>';_bindGenericSolo(root);return;}
   var E6=kepcoAwareE6(calc);
-  var info='<div class="small" style="color:#4b5563;margin-bottom:6px">조합 카드와 같은 판정식에 자사 1개사를 지분율 100%로 넣어 계산 · 실적제한 '+(E6>0?FMT_NUM(Math.round(E6)):'-')+' · 시평제한 '+(calc.E3>0?FMT_NUM(Math.round(calc.E3)):'-')+' · 투찰금액(최대지분율 기준) '+(calc.E7>0?FMT_NUM(Math.round(calc.E7)):'-')+
+  var info='<div class="small" style="color:#4b5563;margin-bottom:6px">조합 카드와 같은 판정식에 자사 1개사를 지분율 100%로 넣어 계산 · 실적제한 '+(calc.실적면제?'평가 없음':E6>0?FMT_NUM(Math.round(E6)):'-')+' · 시평제한 '+(calc.E3>0?FMT_NUM(Math.round(calc.E3)):'-')+' · 투찰금액(최대지분율 기준) '+(calc.E7>0?FMT_NUM(Math.round(calc.E7)):'-')+
     (calc.isRail&&railScoreTier(calc.E5)&&!railIsFire(calc.공종)?' · 기술점수는 철도기술점수 DB(업체명 일치) 합산값 사용':'')+'</div>';
+  if(calc.소액구간)info+='<div class="small" style="color:#4b5563;margin-bottom:6px">조달청 10억 미만 기준('+calc.소액구간.label+') · 경영상태 '+calc.소액구간.배점+'점 만점 · 투찰률 '+TRIMDEC(calc.H7*100,3)+'%'+
+    (calc.투찰률미달?' <b style="color:#dc2626">⚠ 89.745% 미만이면 가격점수가 부족해 아래 통과 업체도 탈락합니다</b>':'')+'</div>';
   var th='padding:4px 6px;border-bottom:1px solid #fed7aa;font-size:11px;color:#9a3412;text-align:right;white-space:nowrap';
   var td='padding:4px 6px;border-bottom:1px solid #ffedd5;font-size:12px;text-align:right;white-space:nowrap';
   var showScore=calc.isLH||calc.isRail;
@@ -4160,7 +4209,7 @@ function renderGenericSolo(calc){
       '<td style="'+td+';text-align:left;font-weight:700">'+esc(c.업체명)+'</td>'+
       '<td style="'+td+'">'+FMT_NUM(Math.round(Number(row.시평액)||0))+'</td>'+
       '<td style="'+td+';color:'+(s.needPerf?'#dc2626':'#111827')+'">'+FMT_NUM(Math.round(r.합산실적||0))+'</td>'+
-      '<td style="'+td+';color:'+(row.over?'#dc2626':'#111827')+'">'+(calc.jijaTier===1||calc.isDoRo||calc.isRail||row.단독시평예외?'<span style="color:#6b7280">제한없음</span>':TRIMDEC(maxShare)+'%')+'</td>'+
+      '<td style="'+td+';color:'+(row.over?'#dc2626':'#111827')+'">'+(calc.시평지분면제||calc.jijaTier===1||calc.isDoRo||calc.isRail||row.단독시평예외?'<span style="color:#6b7280">제한없음</span>':TRIMDEC(maxShare)+'%')+'</td>'+
       '<td style="'+td+';color:'+((r.순신인도||0)<0?'#dc2626':'#111827')+'">'+TRIM3(r.순신인도||0)+'</td>'+
       (showScore?'<td style="'+td+'">'+scoreTxt+'</td>':'')+
       '<td style="'+td+';text-align:center">'+verdict+'</td>'+
@@ -4579,7 +4628,7 @@ function creditRefForRow(dbEntry,calc){
     var ded=Math.round((calc.jijaTier===2?(15-cs15)*10/15:(15-cs15))*1000)/1000;
     return{grade:cr.grade,deduction:ded};
   }
-  return getCreditDeduction(dbEntry);
+  return getCreditDeduction(dbEntry,calc);
 }
 
 function econGradeColor(g){
@@ -6236,6 +6285,10 @@ function calcBid(){
     auto배수=E5>=LIMIT_50?2:1;
     auto투찰률=E5>=LIMIT_50?0.87495:0.88745;
   }
+  // 2026-12-23 조달청 10억 미만: 배수 1/2(8천만 미만은 실적 평가 없음), 투찰률 89.745%
+  var 소액구간=jodalSmallTier(b.적격기준,E5);
+  if(소액구간){auto배수=소액구간.배수;auto투찰률=JODAL_SMALL_RATE;}
+  var 실적면제=!!(소액구간&&소액구간.배수===0&&(b.배수==null||b.배수===''||isNaN(b.배수)));
   var H6=(b.배수!=null&&b.배수!==''&&!isNaN(b.배수))?Number(b.배수):auto배수;
   var H7=(b.투찰률!=null&&b.투찰률!==''&&!isNaN(b.투찰률))?Number(b.투찰률)/100:auto투찰률;
   var D7=Number(b.투찰배수)||1.02;
@@ -6289,7 +6342,8 @@ function calcBid(){
       한전분담E6[k]=_한전base*(_pct/100)*_한전배수;
     });
   }
-  return{E3:E3,분담시평:분담시평,E4_eff:E4_eff,E5:E5,H4:H4,H6:H6,H7:H7,D7:D7,E6:E6,E7:E7,A값:A값,예정가격:예정가격,
+  return{소액구간:소액구간,실적면제:실적면제,시평지분면제:!!(소액구간&&E5<JODAL_SMALL_NO_SIPY_LIMIT),투찰률미달:!!(소액구간&&H7<JODAL_SMALL_RATE-1e-9),
+         E3:E3,분담시평:분담시평,E4_eff:E4_eff,E5:E5,H4:H4,H6:H6,H7:H7,D7:D7,E6:E6,E7:E7,A값:A값,예정가격:예정가격,
          is50억:E5>=LIMIT_50,isJija:isJija,jijaTier:jijaTier,use3yr:use3yr,isLH:isLH,lh지분율기준:lh지분율기준,품질평가점수:품질평가점수,isDoRo:isDoRo,isKW:isKW,isRail:isRail,railTechReq:railTechRequired(b),isKEPCO:isKEPCO,isMND:(b.적격기준==='국방부'),is10억:is10억,한전분담E6:한전분담E6,적격기준방식:b.적격기준,적격모듈:resolveEligibilityModule(b.적격기준),공종:normGongjong(state.bid.공종)||'전기',
          auto배수:auto배수,auto투찰률:auto투찰률};
 }
@@ -6424,7 +6478,7 @@ function getOneLineSummary(b, c, hideLHNote) {
     실적str='실적(전기'+_kEokE+'억+'+_kDamLbl+_kEokD+'억)'+실적기준sfx;
   } else {
     var 실적억=c.E6>0?Math.ceil(c.E6/10000000)/10:0;
-    실적str='실적'+실적억.toFixed(1)+'억'+실적기준sfx;
+    실적str=c.실적면제?'실적평가없음':'실적'+실적억.toFixed(1)+'억'+실적기준sfx;
   }
   var n=Number(b.구성업체수)||2;
   var 최소str=(b.최소지분율!=null&&b.최소지분율!==''&&!isNaN(b.최소지분율))?Number(b.최소지분율)+'%':'';
@@ -6512,7 +6566,7 @@ function getEligibilityChecklist(b, c, damLabel, forceScoreInfo, lhGapInfo) {
   var 시평str=시평parts.join(' / ');
   var isEst=(b.기초금액==null||b.기초금액===''||isNaN(b.기초금액));
   var 실적기준sfx=(b.적격기준==='지자체')?(c.use3yr?'(3년*'+TRIM3(c.H6)+')':''):실적기준표기(b,c,isEst);
-  var 실적str='실적 '+(c.E6>0?_eokTrim(c.E6):'0')+'억'+실적기준sfx;
+  var 실적str=c.실적면제?'실적 평가없음':'실적 '+(c.E6>0?_eokTrim(c.E6):'0')+'억'+실적기준sfx;
   if(lhGap부족.indexOf('실적')!==-1)실적str+=' (합산'+_eokFloor(lhGapInfo.합산실적)+'억)';
   var lines=[];
   var item1=[];
@@ -6604,10 +6658,10 @@ function calcSlot(combo,calc){
       }
       if(!_감점Override){
         // ① 경영상태 감점: econ 실시간 계산 우선 (별표6/7A 자동 분기), fallback: 저장값 — 신용등급은 아직 미적용
-        var _econDed=econ?Math.max(0,Math.round((15-econ.score)*1000)/1000):Math.abs(Number(dbEntry.감점)||0);
+        var _econDed=econ?Math.max(0,Math.round(((econ.배점||15)-econ.score)*1000)/1000):Math.abs(Number(dbEntry.감점)||0);
         감점=_econDed;
         _rowEconDed=_econDed;
-        var _credDed=getCreditDeduction(dbEntry);
+        var _credDed=getCreditDeduction(dbEntry,calc);
         if(_credDed!==null&&_econDed>0&&_credDed.deduction<_econDed){
           _rowCreditInfo={deduction:_credDed.deduction,grade:_credDed.grade}; // ②에서 필요할 때만 대체 적용
         }
@@ -6637,7 +6691,7 @@ function calcSlot(combo,calc){
       신인도가점:_신인도적용*f,
       감점가점:_감점적용*f,  // 지자체: 별표4/3/2 자동계산 또는 수동 override
       감점:_감점적용,  // 표시용 감점도 동기화
-      over:(calc.jijaTier===1||calc.isDoRo||calc.isRail||calc.isKEPCO||isDamGrp(s.grp))?false:(지분율_pct>최대지분율_pct+1e-9),
+      over:(calc.시평지분면제||calc.jijaTier===1||calc.isDoRo||calc.isRail||calc.isKEPCO||isDamGrp(s.grp))?false:(지분율_pct>최대지분율_pct+1e-9),
       under:hasComp&&최하지분율_pct>0&&지분율_pct<최하지분율_pct-1e-9&&!isDamGrp(s.grp),
       econ:econ,
       지역매치:(hasComp&&dbEntry&&!isDamGrp(s.grp))?regionMatchCo(지역들,dbEntry):false,
@@ -6763,7 +6817,7 @@ function calcSlot(combo,calc){
     //    재무비율보다 유리하면 대체 적용 후 재판정. 대체해도 여전히 미달이면 ①로 원복.
     // (조달청 기본 판정 — 적격기준_조달청.judge 참고. 지자체/인천공항/도로공사/수자원공사 및 3억미만·100억이상
     //  철도공단도 calc.적격모듈이 여기로 떨어지거나 위 railScoreTier 조건 불충족으로 이 분기를 그대로 씀)
-    var _jd=적격기준_조달청.judge(합산실적,calc.E6,합산시평,calc.E3,순신인도,감점환산,{try:_tryCreditRescue,revert:_revertCreditRescue});
+    var _jd=적격기준_조달청.judge(합산실적,calc.실적면제?null:calc.E6,합산시평,calc.E3,순신인도,감점환산,{try:_tryCreditRescue,revert:_revertCreditRescue});
     적격=_jd.적격;적격사유=_jd.적격사유;감점환산=_jd.감점환산;순신인도=_jd.순신인도;
   }
   return Object.assign({ROW:ROW,합산실적:합산실적,합산시평:합산시평,합산시평_raw:합산시평_raw,신인도환산:신인도환산,감점환산:감점환산,순신인도:순신인도,지분합_pct:지분합_pct,지분율OK:지분율OK,적격:적격,적격사유:적격사유,used:used,기술점수합계:기술점수합계,분담시평합산:분담시평합산,lh원점수:lh원점수},lh데이터,railData);
@@ -6828,7 +6882,7 @@ function getDbByType(grp,calc,currentCi,currentSi){
     list=state.db.filter(function(c){return regionMatchCo(지역들,c);});
     // 단독입찰 가능+감점없는 업체 제외 (감점 있는 업체는 항상 표시)
     var _지역E6=kepcoAwareE6(calc);
-    if(_지역E6>0&&!(calc&&calc.isKEPCO)){ // 2026-10-27: 한전은 단독가능 업체도 지역 목록에 노출
+    if((_지역E6>0||(calc&&calc.실적면제))&&!(calc&&calc.isKEPCO)){ // 2026-10-27: 한전은 단독가능 업체도 지역 목록에 노출
       list=list.filter(function(c){
         var _pd4=getCompPerfData(c,calc&&calc.공종||'전기');
         var 실적OK=Number((calc.use3yr?_pd4.실적3:_pd4.실적5)||0)>=_지역E6;
@@ -6903,7 +6957,7 @@ function getUsedElsewhere(ci){
 // 약정지분율(개별최대지분율)은 고려하지 않음(사용자 확정). 미달 업체는 상단 목록에서 빼서 구분선 아래 '지분미달'로 표시.
 function shareShortApplicable(grp,calc){
   var 최하=Number(state.bid.최소지분율)||0;
-  return !!(최하>0&&calc&&!calc.isDoRo&&!calc.isKEPCO&&(calc.E7>0||calc.lh지분율기준)&&grp!=='소방'&&grp!=='통신');
+  return !!(최하>0&&calc&&!calc.시평지분면제&&!calc.isDoRo&&!calc.isKEPCO&&(calc.E7>0||calc.lh지분율기준)&&grp!=='소방'&&grp!=='통신');
 }
 function isShareShort(c,grp,calc){
   if(!shareShortApplicable(grp,calc))return false;
@@ -6920,7 +6974,7 @@ function isRegionSoloPossible(c,calc){
   // 2026-10-27: 한전은 대부분 단독 입찰이라 단독가능 업체도 업체선택 목록에 그대로 노출(지역/필요/실적/자사 고정칸 제외 안 함)
   if(calc.isKEPCO)return false;
   var _regionE6R=kepcoAwareE6(calc);
-  if(!(_regionE6R>0))return false;
+  if(!(_regionE6R>0)&&!calc.실적면제)return false;
   var _pdR=getCompPerfData(c,calc.공종||'전기');
   var 실적OKR=Number((calc.use3yr?_pdR.실적3:_pdR.실적5)||0)>=_regionE6R;
   var 시평OKR=(!calc.E3)||Number(_pdR.시평액||0)>=calc.E3;
@@ -9712,6 +9766,7 @@ function _pdfFieldRecommend(k,found){
       return jijaTier>=4?81.995:(E5>=LIMIT_50?87.495:88.745);
     }
     if(기준==='LH')return E5>=LIMIT_50?87.5:88.75;
+    if(기준!=='한전'&&jodalSmallTier(기준,E5))return JODAL_SMALL_RATE*100; // 2026-12-23 조달청 10억 미만
     return E5>=LIMIT_50?87.495:88.745; // 조달청/인천공항/철도공단/도로공사/수자원공사/한전/미상 공통
   }
   return null;
@@ -10634,7 +10689,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
     if(_memoLines.length){out.push('');out=out.concat(_memoLines);}
   })();
   // 지자체 30억 미만(jijaTier===1)·철도공단·도로공사는 최대지분율 제한 예외이므로 최대지분율 섹션 자체를 생략
-  if(!((c.isJija&&c.jijaTier===1)||c.isRail||c.isDoRo||c.isKEPCO)){
+  if(!(c.시평지분면제||(c.isJija&&c.jijaTier===1)||c.isRail||c.isDoRo||c.isKEPCO)){
     out.push('');out.push('--------------------');
     out.push('-최대지분율-');
     out=out.concat(maxLines);
@@ -10889,7 +10944,7 @@ function biddaiBlocked(c,grp,calc){
 // 한 쌍(지역사 r + 상대 p)의 최선 구성: 지역사 지분을 높은 값부터 내려가며 적격 통과하는 첫 값
 function biddaiEvalPair(r,p,pGrp,calc){
   var 의무=Number(state.bid.지역의무지분)||0,minPct=Number(state.bid.최소지분율)||0;
-  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
   var rAg=(r.개별최대지분율!=null&&r.개별최대지분율!==''&&!isNaN(r.개별최대지분율)&&Number(r.개별최대지분율)>0)?Number(r.개별최대지분율):(Number(state.bid.기본지분율)||65);
   var rHi=최대무시?rAg:Math.min(rAg,_bdaiMaxPct(r,calc));
   var pHi=최대무시?100:_bdaiMaxPct(p,calc);
@@ -10933,7 +10988,7 @@ function _bdaiAssign(w,nR,nP){
 // 3사(지역사 2곳 + 상대) 구성 평가 — 지역 합계는 cap부터 지역의무지분까지, 분배는 최대지분율이 큰 업체에 먼저
 function biddaiEvalTriple(r1,r2,p,calc){
   var 의무=Number(state.bid.지역의무지분)||0,minPct=Math.max(Number(state.bid.최소지분율)||0,1);
-  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
   var def=Number(state.bid.기본지분율)||65;
   function ag(c){return (c.개별최대지분율!=null&&c.개별최대지분율!==''&&!isNaN(c.개별최대지분율)&&Number(c.개별최대지분율)>0)?Number(c.개별최대지분율):null;}
   var a1=ag(r1),a2=ag(r2);
@@ -10967,7 +11022,7 @@ function biddaiCompose(){ return withLegacyDBIfNeeded(function(){
   if(isComplexGongjong(calc.공종))return{skip:'복합공종('+displayGongjong(calc.공종)+')은 아직 자동구성을 지원하지 않습니다'};
   var 의무=Number(state.bid.지역의무지분)||0,regs=getRegionList();
   if(!(의무>0)||!regs.length||isRegionNationwide(regs))return{skip:'지역제한·지역의무지분이 있는 공고만 자동구성합니다'};
-  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
   var nMax=Math.max(1,Math.min(MAX_SLOTS,Number(state.bid.구성업체수)||2));
   var groups=state.groups||[];
   function grpIdx(c){var best=groups.length;(c.groups||[]).forEach(function(g){var k=groups.indexOf(g);if(k>=0&&k<best)best=k;});return best;}
@@ -11185,7 +11240,7 @@ function _bcStatus(c,calc){
   if(isRegionSoloPossible(c,calc))return'solo';
   if(biddaiBlocked(c,'지역',calc))return'blocked';
   var 의무=Number(state.bid.지역의무지분)||0;
-  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo;
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo;
   return (최대무시||_bdaiMaxPct(c,calc)>=의무-1e-9)?'ok':'low';
 }
 function baseRegionDiff(prev){ return withLegacyDBIfNeeded(function(){
@@ -11357,7 +11412,7 @@ function jasaOptimizeCombo(combo,calc,cfg){
   // 지분 나머지는 자사 슬롯이 받도록 비자사 → 자사 순으로 탐색(탐색 단위와 맞지 않는 약정값도 그대로 줄 수 있게)
   used=used.filter(function(i){return jasaIdx.indexOf(i)<0;}).concat(jasaIdx);
   var cc=comboCalcFor(combo,calc);
-  var 최대무시=(cc.jijaTier===1)||cc.isRail||cc.isDoRo||cc.isKEPCO;
+  var 최대무시=cc.시평지분면제||(cc.jijaTier===1)||cc.isRail||cc.isDoRo||cc.isKEPCO;
   var minPct=Math.max(0,Number(state.bid.최소지분율)||0);
   var jasaAll=state.db.filter(function(c){return c.is자사;});
   var others=used.filter(function(i){return jasaIdx.indexOf(i)<0;}).map(function(i){return combo.slots[i].업체명;});
@@ -12169,7 +12224,7 @@ function renderSlotRow(ci,si,r,calc,forceAllocOn){
     '></td>'+
     '<td><input type="text" inputmode="numeric" class="money" data-edit="'+ci+'-'+si+'-실적" value="'+FMT_NUM(r.실적||0)+'"'+(isDam?' disabled style="color:#9ca3af;background:#f3f4f6"':'')+' ></td>'+
     '<td'+_kHide+'><input type="text" inputmode="numeric" class="money" data-edit="'+ci+'-'+si+'-시평액" value="'+FMT_NUM(r.시평액||0)+'"'+(isDamSiPyeongLock?' disabled style="color:#9ca3af;background:#f3f4f6"':(grp==='포장'?' title="포장 업체의 시공능력평가액 — 분담시평 제한 판정에 사용"':''))+' ></td>'+
-    '<td data-cell="'+ci+'-'+si+'-max"'+(calc&&calc.jijaTier===1?' style="color:#d1d5db" title="지자체 30억 미만: 최대지분율 제한 미적용"':(calc&&calc.isRail?' style="color:#d1d5db" title="철도공단: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isDoRo?' style="color:#d1d5db" title="도로공사: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isKEPCO?' style="color:#d1d5db" title="한전: 최대지분율 제한 미적용(지분율 계산에 시평 미평가)"':''))))+'>'+TRIMDEC(r.최대지분율_pct||0)+'%</td>'+
+    '<td data-cell="'+ci+'-'+si+'-max"'+(calc&&calc.시평지분면제?' style="color:#d1d5db" title="조달청 5억 미만: 시평 기반 최대지분율 제한 미적용"':calc&&calc.jijaTier===1?' style="color:#d1d5db" title="지자체 30억 미만: 최대지분율 제한 미적용"':(calc&&calc.isRail?' style="color:#d1d5db" title="철도공단: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isDoRo?' style="color:#d1d5db" title="도로공사: 시평 기반 최대지분율 제한 미적용"':(calc&&calc.isKEPCO?' style="color:#d1d5db" title="한전: 최대지분율 제한 미적용(지분율 계산에 시평 미평가)"':''))))+'>'+TRIMDEC(r.최대지분율_pct||0)+'%</td>'+
     '<td><input type="number" class="pct '+(r.over?'over':(r.under?'under':(r.isRec?'isrec':'')))+'" step="0.01" min="0" max="100" data-edit="'+ci+'-'+si+'-지분율" value="'+(r.지분율||0)+'"></td>'+
     '<td data-cell="'+ci+'-'+si+'-환산실적">'+FMT_NUM(Math.round(r.지분환산실적))+'</td>'+
     '<td data-cell="'+ci+'-'+si+'-환산시평"'+_kHide+'>'+FMT_NUM(Math.round(r.지분환산시평))+'</td>'+
@@ -12431,7 +12486,7 @@ function refreshCombos(){ return withLegacyDBIfNeeded(function(){
         '<div class="item"><span class="k">'+(comboCalc.isKEPCO?'실적비율':'적격여부')+'</span><span class="v '+(comboCalc.isKEPCO?'':(result.적격?(result.LH점수모드?'score-text':'ok-text'):'bad-text'))+'" data-stat="적격사유">'+(comboCalc.isKEPCO?kepcoReasonHtml(result.적격사유):(result.적격?(result.LH점수모드?result.적격사유:'OK'):result.적격사유))+'</span></div>'+
         '<div data-scorefoot="'+ci+'" style="display:contents">'+scoreFootHtml+'</div>'+
         (comboCalc.isKEPCO?'':'<div class="item"><span class="k">시평제한 대비</span><span class="v">'+시평제한대비+'</span></div>')+
-        (comboCalc.isKEPCO&&comboCalc.한전분담E6?'':'<div class="item"><span class="k">'+(comboCalc.use3yr?'실적제한(3년)':'실적제한(5년)')+'</span><span class="v"><span data-stat="합산실적2" class="'+(_실적미달?'bad-text':'')+'">'+FMT_NUM(Math.round(result.합산실적))+'</span> / '+FMT_NUM(Math.round(comboCalc.E6))+'</span></div>')+
+        (comboCalc.isKEPCO&&comboCalc.한전분담E6?'':'<div class="item"><span class="k">'+(comboCalc.use3yr?'실적제한(3년)':'실적제한(5년)')+'</span><span class="v"><span data-stat="합산실적2" class="'+(_실적미달?'bad-text':'')+'">'+FMT_NUM(Math.round(result.합산실적))+'</span> / '+(comboCalc.실적면제?'평가 없음':FMT_NUM(Math.round(comboCalc.E6)))+'</span></div>')+
         (comboCalc.분담시평!=null?('<div class="item"><span class="k">분담시평 대비</span><span class="v">'+분담시평대비+'</span></div>'):'')+
         '<div class="item"><span class="k">순 신인도</span><span class="v" data-stat="순신인도2">'+FMT_REP(result.순신인도)+'</span></div>'+
       '</div>';
@@ -12502,7 +12557,7 @@ function updateSlotMath(ci){ return withLegacyDBIfNeeded(function(){
   var sf=card.querySelector('[data-scorefoot]');
   if(sf)sf.innerHTML=buildScoreFootHtml(calc,result);  // LH/철도 점수 상세(Func×지분율 합산 등)도 실시간 반영
   result.ROW.forEach(function(r,si){
-    var m=card.querySelector('[data-cell="'+ci+'-'+si+'-max"]');if(m){m.textContent=(r.최대지분율_pct||0).toFixed(1)+'%';var _grey=(calc&&calc.jijaTier===1)||(calc&&calc.isRail)||(calc&&calc.isDoRo)||(calc&&calc.isKEPCO);m.style.color=_grey?'#d1d5db':'';m.title=(calc&&calc.jijaTier===1)?'지자체 30억 미만: 최대지분율 제한 미적용':((calc&&calc.isRail)?'철도공단: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isDoRo)?'도로공사: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isKEPCO)?'한전: 최대지분율 제한 미적용(실적비율 참고용)':'')));}
+    var m=card.querySelector('[data-cell="'+ci+'-'+si+'-max"]');if(m){m.textContent=(r.최대지분율_pct||0).toFixed(1)+'%';var _grey=(calc&&calc.시평지분면제)||(calc&&calc.jijaTier===1)||(calc&&calc.isRail)||(calc&&calc.isDoRo)||(calc&&calc.isKEPCO);m.style.color=_grey?'#d1d5db':'';m.title=(calc&&calc.시평지분면제)?'조달청 5억 미만: 시평 기반 최대지분율 제한 미적용':(calc&&calc.jijaTier===1)?'지자체 30억 미만: 최대지분율 제한 미적용':((calc&&calc.isRail)?'철도공단: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isDoRo)?'도로공사: 시평 기반 최대지분율 제한 미적용':((calc&&calc.isKEPCO)?'한전: 최대지분율 제한 미적용(실적비율 참고용)':'')));}
     var a1=card.querySelector('[data-cell="'+ci+'-'+si+'-환산실적"]');if(a1)a1.textContent=FMT_NUM(Math.round(r.지분환산실적));
     var a2=card.querySelector('[data-cell="'+ci+'-'+si+'-환산시평"]');if(a2)a2.textContent=FMT_NUM(Math.round(r.지분환산시평));
     var a3=card.querySelector('[data-cell="'+ci+'-'+si+'-신인도가점"]');if(a3)a3.textContent=FMT_REP(r.신인도가점);
@@ -12522,7 +12577,7 @@ function recommendRegional(ci){ return withLegacyDBIfNeeded(function(){
   if(!used.length){toast('업체가 없습니다','bad');return;}
 
   var 기본지분율=Number(state.bid.기본지분율)||65;
-  var 최대무시=(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO; // 지자체 30억 미만·철도공단·도로공사·한전: 시평 기반 최대지분율 제한 없음(2026-12-10 도로공사 누락 수정 — calcSlot over 판정과 일치)
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO; // 지자체 30억 미만·철도공단·도로공사·한전: 시평 기반 최대지분율 제한 없음(2026-12-10 도로공사 누락 수정 — calcSlot over 판정과 일치)
 
   // 시평 기반 최대지분율 (약정지분율 미포함)
   function getSiPyeongMax(s){
@@ -12758,8 +12813,8 @@ function refreshBidStats(){
     var _oEl2=document.getElementById('o-실적제한');if(_oEl2)_oEl2.style.display='';
     var _eok3b=document.getElementById('o-실적제한-eok');if(_eok3b)_eok3b.style.display='';
     if(_kwrap)_kwrap.style.display='none';
-    $('#o-실적제한').textContent=FMT_NUM(Math.round(c.E6))+(c.use3yr?' [3년]':'');
-    var _eok3c=document.getElementById('o-실적제한-eok');if(_eok3c)_eok3c.textContent=fmtEok(c.E6,c.use3yr?'·3년':'');
+    $('#o-실적제한').textContent=c.실적면제?'평가 없음':FMT_NUM(Math.round(c.E6))+(c.use3yr?' [3년]':'');
+    var _eok3c=document.getElementById('o-실적제한-eok');if(_eok3c)_eok3c.textContent=(c.실적면제?'':fmtEok(c.E6,c.use3yr?'·3년':''));
   }
   $('#o-투찰금액').textContent=FMT_NUM(Math.round(c.E7));
   var _e7El=$('#o-투찰금액');
@@ -12770,6 +12825,7 @@ function refreshBidStats(){
     _e7El.title='기초금액 × 사정률 × 낙찰하한율';
     _e7El.style.color='';
   }
+  $('#o-50억').style.color=c.투찰률미달?'#dc2626':'';
   if(c.isJija){
     var _jl=['','10~30억(5년실적×0.8)','30~50억(5년실적×0.8)','50억~100억(3년실적×1.7)','100억+(3년실적×1.8)'];
     $('#o-50억').textContent=c.jijaTier>0?('지자체 '+(_jl[c.jijaTier]||'')):'지자체(추정가격 확인)';
@@ -12784,6 +12840,9 @@ function refreshBidStats(){
   } else if(c.isKEPCO) {
     $('#o-50억').textContent=c.is10억?'예 (기초금액×1)':'아니오 (기초금액×0.5)';
     $('#o-50억-label').textContent='한전 기준(10억)';
+  } else if(c.소액구간) {
+    $('#o-50억').textContent=c.소액구간.label+' ('+(c.실적면제?'실적 평가 없음':'기초금액×'+TRIM3(c.H6))+' / 투찰률 '+TRIMDEC(c.H7*100,3)+'%)'+(c.투찰률미달?' ⚠ 89.745% 미만 — 가격점수 부족으로 탈락':'');
+    $('#o-50억-label').textContent='조달청 10억 미만';
   } else {
     $('#o-50억').textContent=c.is50억?'예 (배수2 / 87.495%)':'아니오 (배수1 / 88.745%)';
     if(!c.isJija&&!c.isLH)$('#o-50억-label').textContent='기준 구분';
@@ -15018,7 +15077,7 @@ function getConfirmBlockReasons(ci){ return withLegacyDBIfNeeded(function(){
 // LH는 투찰금액 대신 지분율기준(추정금액)으로 계산되므로 분모 라벨을 '지분기준'으로 표기.
 function getMaxShareBasisNote(result,calc){
   if(!result||!calc)return '';
-  if(calc.jijaTier===1||calc.isDoRo||calc.isRail||calc.isKEPCO)return '';
+  if(calc.시평지분면제||calc.jijaTier===1||calc.isDoRo||calc.isRail||calc.isKEPCO)return '';
   var _isLHm=!!(calc.isLH&&calc.lh지분율기준&&calc.lh지분율기준>0);
   var _den=_isLHm?calc.lh지분율기준:calc.E7;
   if(!(_den>0))return '';
