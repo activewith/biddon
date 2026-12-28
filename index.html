@@ -6506,9 +6506,9 @@ function 실적기준표기(b,c,isEst){
   var mSfx=실적배수sfx(b,c);
   var _ki=b.한전실적입력||{};
   if(c.isKEPCO&&_ki.설계사용&&Number(_ki.설계금액)>0)return '(설계'+mSfx+')';
-  // 2026-12-28: LH 실적은 추정*1.1 기준. 입력된 기초금액과 같으면(보통) 다른 기준처럼 '기초'로 줄이고,
-  // 다르면(예: 2604711 안산장상 — 기초*2=158.5억, 추정*1.1*2=170.8억) 실제 계산식을 그대로 보여준다. 1천원 미만 차이는 절상 단수로 본다.
-  if(c.isLH&&!c.isKEPCO&&(isEst||Math.abs(Number(b.기초금액)-Number(c.E5)*1.1)>=1000))return '(추정*1.1'+mSfx+')';
+  // 2026-12-28(사용자 확정): LH 실적은 추정*1.1(=설계금액) 기준 — 표기는 '설계'. 계산식은 그대로이며 LH에만 적용.
+  // 기초금액은 설계금액과 다를 수 있어(예: 2604711 안산장상) '기초'로 쓰지 않는다.
+  if(c.isLH&&!c.isKEPCO)return '(설계'+mSfx+')';
   if(isEst)return '(추정*'+TRIM3(bidBaseMult(b))+mSfx+')';
   return mSfx?'(기초'+mSfx+')':'';
 }
