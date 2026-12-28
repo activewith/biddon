@@ -15,16 +15,16 @@ const calc = () => J(`(function(){var c=calcBid();return{H7:c.H7,E6:c.E6,key:c.�
 const solo = () => J(`(function(){var c=calcBid(),s=genericSoloScore(state.db[0],c);return{ok:s.ok,사유:s.r.적격사유,감점:s.row.감점,cred:s.row.creditApplied};})()`);
 const C = { 부채비율: 140, 유동비율: 85 }; // 둘 다 C등급
 
-test('LH 실적 기준금액 = 추정가격×1.1 (기초금액 아님)', () => {
-  setup('LH', 3e9); assert.equal(calc().E6, 3.3e9);
-  setup('LH', 6e9); assert.equal(calc().E6, 1.32e10);
-  setup('LH', 6e9, {}, { 공종: '소방' }); assert.equal(calc().E6, 1.98e10);
-  setup('LH', 6e9, {}, { 공종: '통신' }); assert.equal(calc().E6, 1.32e10);
+test('LH 실적 기준금액 = 기초금액(2026-12-28 확정, 없으면 추정가격×1.1)', () => {
+  setup('LH', 3e9); assert.equal(calc().E6, 3.15e9);
+  setup('LH', 6e9); assert.equal(calc().E6, 1.26e10);
+  setup('LH', 6e9, {}, { 공종: '소방' }); assert.equal(calc().E6, 1.89e10);
+  setup('LH', 6e9, {}, { 공종: '통신' }); assert.equal(calc().E6, 1.26e10);
 });
 test('LH 10억 미만 구간·배수·투찰률', () => {
   setup('LH', 1e9); assert.equal(calc().key, null); assert.equal(calc().H7, 0.8875);
-  setup('LH', 5e8); let c = calc(); assert.equal(c.key, 'LH3B'); assert.equal(c.E6, 5.5e8); assert.equal(c.H7, 0.8975);
-  setup('LH', 2e8); c = calc(); assert.equal(c.key, 'LH5'); assert.equal(c.E6, 1.1e8);
+  setup('LH', 5e8); let c = calc(); assert.equal(c.key, 'LH3B'); assert.equal(c.E6, 5.25e8); assert.equal(c.H7, 0.8975);
+  setup('LH', 2e8); c = calc(); assert.equal(c.key, 'LH5'); assert.equal(c.E6, 1.05e8);
   setup('LH', 7e7); c = calc(); assert.equal(c.key, 'LH6'); assert.equal(c.면제, true);
 });
 test('LH 10억 미만 경영 감점, 1억 미만은 만점', () => {

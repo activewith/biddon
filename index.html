@@ -6375,7 +6375,7 @@ function calcBid(){
   var H6=(b.배수!=null&&b.배수!==''&&!isNaN(b.배수))?Number(b.배수):auto배수;
   var H7=(b.투찰률!=null&&b.투찰률!==''&&!isNaN(b.투찰률))?Number(b.투찰률)/100:auto투찰률;
   var D7=Number(b.투찰배수)||1.02;
-  // E6: 지자체=추정가격×배수, 조달청/도로공사=기초금액×배수, LH=공사예정금액(추정가격×1.1)×배수(아래에서 다시 계산)
+  // E6: 지자체=추정가격×배수, 조달청/도로공사=기초금액×배수, LH=공사예정금액(기초금액, 없으면 추정가격×1.1)×배수(아래에서 다시 계산)
   var E6=isJija&&jijaTier>0?(H6*E5):(H6*E4_eff);
   var A값=(b.A값!=null&&b.A값!==''&&!isNaN(b.A값))?Number(b.A값):null;
   var 예정가격=E4_eff*D7; // 기초금액(E4) × 사정률(D7)
@@ -6389,14 +6389,16 @@ function calcBid(){
   var use3yr=isJija&&(적격기준_지자체.usesThreeYear(E5)||!!소액구간);
   // ── LH 기준 ──────────────────────────────────────────────────────
   var isLH=(b.적격기준==='LH');
-  var lhMult=1;
+  var lhMult=1,lh실적기준액=null;
   if(isLH&&E5>0){
     var 소방통신=(b.소방통신추정가!=null&&b.소방통신추정가!==''&&!isNaN(b.소방통신추정가))?Number(b.소방통신추정가):0;
     var 전기비율=소방통신>0?Math.max(0,(E5-소방통신)/E5):1.0;
     // 별표2 주5): 50억 이상은 공사예정금액×3이 원칙, 전기·정보통신은 ×2 — 소방은 ×3 (2026-12-23 원문 대조)
     lhMult=소액구간?소액구간.배수:E5>=LIMIT_50?(normGongjong(b.공종)==='소방'?3:2):1;
-    // 2026-12-23 원문 대조: 실적계수의 분모는 기초금액이 아니라 '공사예정금액 = 추정가격 + 부가가치세'(별표2 주3, 별표3 가목)
-    E6=Math.round(E5*1.1)*lhMult*전기비율;
+    // 2026-12-23 원문 대조: 실적계수의 분모는 '공사예정금액 = 추정가격 + 부가가치세'(별표2 주3, 별표3 가목)
+    // 2026-12-28(사용자 확정): 기초금액(설계금액, 부가세 포함)이 있으면 그 값을 쓴다. 부가세가 10%가 아닌 공고(예: 2604711 안산장상)에서 추정×1.1은 과다. 없으면 추정×1.1.
+    lh실적기준액=(b.기초금액!=null&&b.기초금액!==''&&Number(b.기초금액)>0)?Number(b.기초금액):Math.round(E5*1.1);
+    E6=lh실적기준액*lhMult*전기비율;
     if(b.투찰률==null||b.투찰률==='')H7=소액구간?소액구간.투찰률:E5>=LIMIT_50?0.875:0.8875; // LH 기준(87.5%/88.75%)
   }
   var lh지분율기준=(isLH&&b.lh지분율기준!=null&&b.lh지분율기준!==''&&!isNaN(b.lh지분율기준))?Number(b.lh지분율기준):null;
@@ -6430,7 +6432,7 @@ function calcBid(){
     });
   }
   return{소액구간:소액구간,실적면제:실적면제,시평지분면제:E5>0&&E5<_지분면제한도,투찰률미달:!!(소액구간&&H7<0.89745-1e-9),
-         경영만점:!!(소액구간&&소액구간.기관==='LH'&&E5<100000000),접근성필요:!!(소액구간&&소액구간.접근성),lh배수:isLH?lhMult:null,
+         경영만점:!!(소액구간&&소액구간.기관==='LH'&&E5<100000000),접근성필요:!!(소액구간&&소액구간.접근성),lh배수:isLH?lhMult:null,lh실적기준액:lh실적기준액,
          E3:E3,분담시평:분담시평,E4_eff:E4_eff,E5:E5,H4:H4,H6:H6,H7:H7,D7:D7,E6:E6,E7:E7,A값:A값,예정가격:예정가격,
          is50억:E5>=LIMIT_50,isJija:isJija,jijaTier:jijaTier,use3yr:use3yr,isLH:isLH,lh지분율기준:lh지분율기준,품질평가점수:품질평가점수,isDoRo:isDoRo,isKW:isKW,isRail:isRail,railTechReq:railTechRequired(b),isKEPCO:isKEPCO,isMND:(b.적격기준==='국방부'),is10억:is10억,한전분담E6:한전분담E6,적격기준방식:b.적격기준,적격모듈:resolveEligibilityModule(b.적격기준),공종:normGongjong(state.bid.공종)||'전기',
          auto배수:auto배수,auto투찰률:auto투찰률};
@@ -6506,8 +6508,7 @@ function 실적기준표기(b,c,isEst){
   var mSfx=실적배수sfx(b,c);
   var _ki=b.한전실적입력||{};
   if(c.isKEPCO&&_ki.설계사용&&Number(_ki.설계금액)>0)return '(설계'+mSfx+')';
-  // 2026-12-28(사용자 확정): LH 실적은 추정*1.1(=설계금액) 기준 — 표기는 '기초(설계)'. 전기넷 요약의 기초금액 = 설계금액. 계산식은 그대로이며 LH에만 적용.
-  // 주의: 입력된 기초금액이 추정*1.1과 다른 공고(예: 2604711 안산장상)에서는 표시 금액이 기초금액*배수와 다르다.
+  // 2026-12-28(사용자 확정): LH 실적은 기초금액(=설계금액, 없으면 추정*1.1) 기준 — 표기는 '기초(설계)'. LH에만 적용.
   if(c.isLH&&!c.isKEPCO)return '(기초(설계)'+mSfx+')';
   if(isEst)return '(추정*'+TRIM3(bidBaseMult(b))+mSfx+')';
   return mSfx?'(기초'+mSfx+')':'';
@@ -15572,7 +15573,7 @@ function showLHComboPop(ci) {
   // 필요실적
   var 전기비율=소방통신>0?Math.max(0,(추정가격-소방통신)/추정가격):1.0;
   var lhMult=calc.lh배수;
-  var 필요실적=Math.round(추정가격*1.1)*lhMult*전기비율;
+  var 필요실적=calc.lh실적기준액*lhMult*전기비율;
 
   // 슬롯 데이터 (품질점수 기본 85)
   var slots=combo.slots.filter(function(s){return (s.업체명||'').trim();});
@@ -15714,7 +15715,7 @@ function showLHComboPop(ci) {
     '<div style="display:flex;gap:14px;flex-wrap:wrap">'+
     '<div style="flex:1;min-width:250px"><table style="width:100%;border-collapse:collapse">'+
       sec('▸ 시공경험 (만점 '+_pp.시공+'점)','#065f46')+
-      row('필요실적',FN(필요실적),'추정가격×1.1×'+lhMult+(전기비율<1?' ×'+Math.round(전기비율*100)+'%':''))+
+      row('필요실적',FN(필요실적),(Number(b.기초금액)>0?'기초금액×':'추정가격×1.1×')+lhMult+(전기비율<1?' ×'+Math.round(전기비율*100)+'%':''))+
       row('지분환산실적합산',FN(r.지분환산실적))+
       row('실적계수',r.실적계수.toFixed(4),'→ '+FIX3(r.실적점수)+'pt')+
       row('품질 가중합산',품질가중합.toFixed(3),'→ '+r.품질득점+'pt',true)+
