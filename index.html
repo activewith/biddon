@@ -6523,7 +6523,6 @@ function 개별항목요약(b,c){
   var out=[];
   var eok=function(v){return (Math.ceil(Number(v)/10000000)/10).toFixed(1)+'억';};
   if(c.분담시평>0)out.push('분담시평'+eok(c.분담시평));
-  if(b.적격기준==='LH'&&Number(b.lh순공사원가)>0)out.push('순공사원가'+eok(b.lh순공사원가));
   // 철도 기술점수·기술자 요구는 2번째 줄에만 '기술N점(전기/초급/3년)'으로 합쳐 표시
   if(b.적격기준==='철도공단'&&railTechRequired(b)&&!railIsFire(b.공종)){
     var _rt=railTechGradeTable(c.E5);
@@ -9970,6 +9969,8 @@ function applyFoundToBid(b,found,keys,opts){
   if(found.등록마감일)b.마감일=found.등록마감일;
   if(found.협정마감일_YMD)b.협정마감일_YMD=found.협정마감일_YMD; // 탭 자동삭제 기준일(연도 포함, autoRemoveExpiredBidScreens 참고)
   if(found.한전분담비율)b.한전분담비율=found.한전분담비율; // 참고용 원본 보존
+  // 2026-12-28: 순공사원가는 LH 점수계산의 투찰금액 하한가에만 쓰이므로 분석창 개별항목·한줄요약에는 표시하지 않고 값만 반영
+  if(Number(found.lh순공사원가)>0)b.lh순공사원가=Number(found.lh순공사원가);
   // 아래 값들은 이번 분석에서 체크된 행이 있을 때만 다시 켜진다(같은 공고를 다시 분석해도 옛 값이 남지 않도록)
   b.단독진행=!!opts.coopClear;
   (opts.coopClear||[]).forEach(function(k){if(k!=='구성업체수')b[k]=null;});
@@ -10000,7 +10001,7 @@ function applyFoundToBid(b,found,keys,opts){
       case '한전기자재':b.한전기자재=(v==='해당');if(v==='해당')b.한전변전가점=false;break;
       case '한전사정가격':b.한전사정가격=Number(v)||null;break;
       case '기초금액':case '추정가격':case '시평제한':case '분담시평':case 'A값':case '적격기준':case '지역의무지분':case '최소지분율':
-      case 'lh지분율기준':case 'lh순공사원가':case '배수':case '투찰률':b[k]=v;break;
+      case 'lh지분율기준':case '배수':case '투찰률':b[k]=v;break;
     }
   });
   return b;
@@ -10050,7 +10051,7 @@ function pdfSoloPreview(vals,skip){
 function _comboJoint(cb){return !cb.비교&&(cb.slots||[]).filter(function(s){return s&&(s.업체명||'').trim()&&!isDamGrp(s.grp);}).length>1;}
 function showPdfResultModal(found,preview){
   var keys=Object.keys(found);
-  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh순공사원가:'순공사원가(LH)',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',기술자요구:'기술자 요구',유지보수통합:'유지보수통합(신인도0)',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
+  var labels={기초금액:'기초금액',추정가격:'추정가격',시평제한:'시평제한',분담시평:'분담 시평제한 (복합공종)',A값:'A값',lh지분율기준:'지분율기준(추정금액)',한전변전:'변전전기원 점수(시공경험 3.5)',한전케이블:'전력케이블(Plug-in)',한전기자재:'변전기자재 양식(시공경험 18·경영 12)',한전전문자격:'변전전문자격',송전자격:'가공송전자격(입찰참가자격)',전원자격:'공동수급 구성원 자격',기술자요구:'기술자 요구',유지보수통합:'유지보수통합(신인도0)',지역선택:'지역 선택',적격기준:'적격기준',공종:'공종',지역의무지분:'지역의무지분(%)',최소지분율:'최소지분율(%)',구성업체수:'구성업체수',배수:'배수',투찰률:'투찰률(%)',한전사정가격:'사정가격(한전·VAT포함)'};
   var root=MODAL_ROOT;
   if(keys.length===0){
     root.innerHTML='<div class="modal-back"><div class="modal" style="min-width:400px">'+
@@ -10071,7 +10072,7 @@ function showPdfResultModal(found,preview){
   // 그 외 미검출 항목은 버튼을 막지 않고, 대신 추출값 칸을 직접입력 가능한 입력란으로 대체한다.
   var commonKeys=(found.적격기준==='한전'||found.적격기준==='국방부')?['공종','지역선택','추정가격','기초금액','적격기준','투찰률','A값']:['공종','지역선택','추정가격','기초금액','지역의무지분','최소지분율','구성업체수','적격기준','투찰률','A값'];
   var fallbackKeys={기초금액:1,A값:1}; // 미검출이어도 "미정"으로 표시하고 버튼을 막지 않음
-  var excludeKeys=['공동도급불가','입찰불가지역','공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','한전분담비율'];
+  var excludeKeys=['공동도급불가','입찰불가지역','공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','한전분담비율','lh순공사원가'];
   if(found.적격기준==='한전')excludeKeys=excludeKeys.concat(['시평제한','분담시평']);
   if(found.적격기준==='국방부')excludeKeys=excludeKeys.concat(['지역의무지분','최소지분율','구성업체수']); // 2026-12-07: 국방부는 공동계약 없음 — 공동도급 항목을 필수·개별항목 어디에도 표시하지 않음
   var _regionList=getRegionMasterList();
@@ -10192,7 +10193,7 @@ function showPdfResultModal(found,preview){
     if(k==='주공정예정기간'){
       return '<input type="text" data-pdf-manual="'+k+'" value="'+esc(String(found[k]||''))+'" placeholder="예: 2026. 10. 19 ~ 2026. 12. 13" style="'+st+'">';
     }
-    var numAttrs={추정가격:'min="0" step="1"',기초금액:'min="0" step="1"',시평제한:'min="0" step="1"',분담시평:'min="0" step="1"',A값:'min="0" step="1"',lh지분율기준:'min="0" step="1"',lh순공사원가:'min="0" step="1"',지역의무지분:'min="0" max="100" step="1"',최소지분율:'min="0" max="100" step="0.1"',구성업체수:'min="1" max="5" step="1"',투찰률:'min="0" max="100" step="0.001"',배수:'min="0" step="0.1"'};
+    var numAttrs={추정가격:'min="0" step="1"',기초금액:'min="0" step="1"',시평제한:'min="0" step="1"',분담시평:'min="0" step="1"',A값:'min="0" step="1"',lh지분율기준:'min="0" step="1"',지역의무지분:'min="0" max="100" step="1"',최소지분율:'min="0" max="100" step="0.1"',구성업체수:'min="1" max="5" step="1"',투찰률:'min="0" max="100" step="0.001"',배수:'min="0" step="0.1"'};
     var ph=_pdfPlaceholder(k,found);
     var v=found[k];
     var vAttr=(v!=null&&v!=='')?' value="'+esc(String(v))+'"':'';
