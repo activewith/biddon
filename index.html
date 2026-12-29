@@ -10941,8 +10941,9 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
           '<span class="ct-mv" contenteditable="false" data-ct-grip="'+mvCi+'" title="잡고 끌어서 조합 순서 이동" style="user-select:none;display:inline-block;margin-right:6px;padding:0 4px;color:#64748b;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:3px;cursor:grab;font-size:11px;line-height:14px">⠿</span>'+
           h+'</span>';
       }
+      // 비교 조합 줄에는 확정 버튼을 두지 않는다(같은 업체로 중복 협정되는 사고 방지)
       var _cfDone=_ctAg.done.indexOf(_ctCombos[mvCi])>=0;
-      h+='<button type="button" class="ct-cf'+(_cfDone?' ct-cf-done':'')+'" contenteditable="false" data-ct-cf="'+mvCi+'"'+(_ctAg.on?'':' disabled')+' title="확정메세지 열기 — [협정진행]을 누르면 활성화됩니다">확정</button>';
+      if(!cmpG)h+='<button type="button" class="ct-cf'+(_cfDone?' ct-cf-done':'')+'" contenteditable="false" data-ct-cf="'+mvCi+'"'+(_ctAg.on?'':' disabled')+' title="확정메세지 열기 — [협정진행]을 누르면 활성화됩니다">확정</button>';
     }
     // 메모칸은 본문(편집 영역) 안의 독립 편집칸 — 드래그·Ctrl+A 선택에 함께 포함된다
     if(hasMemo)h+='<span class="ct-memo-wrap" contenteditable="false">\n\n<span id="m-ct-memo" class="ct-memo'+(_ctMemo?'':' ct-memo-empty')+'" contenteditable="plaintext-only" spellcheck="false" data-ph="메모 입력 (복사·저장에 함께 포함)" title="조합 메모 — 이 공고에 저장되고 복사·저장 텍스트에 포함됩니다">'+esc(_ctMemo)+'</span></span>';

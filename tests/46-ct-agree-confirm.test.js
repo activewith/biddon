@@ -69,3 +69,14 @@ test('입찰페이지 주소: 설정 우선, 없으면 기본값, 주소가 아�
   assert.equal(u('지자체'), 'https://www.g2b.go.kr/');
   assert.equal(u('없는곳'), ''); assert.equal(u(''), '');
 });
+
+test('비교 조합 줄에는 확정 버튼 없음(협정진행 후·순서 이동 후에도)', () => {
+  setup('한전');
+  ev(`state.combos.push(JSON.parse(JSON.stringify(state.combos[0])));state.combos[1].비교=true;state.combos[2].비교=true;exportCombosText()`);
+  const cis = () => btns().map((b) => b.dataset.ctCf);
+  assert.match($('m-ct-txt').textContent, /-비교-/);
+  assert.deepEqual(cis(), ['0']);
+  $('m-ct-agree').click(); assert.deepEqual(cis(), ['0']);
+  ev('ctDropCombo(2,1);window.__CT_KEEP=true;exportCombosText()');
+  assert.deepEqual(cis(), ['0']); assert.equal(btns()[0].disabled, false);
+});
