@@ -4,6 +4,12 @@ const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load-app');
 const { window: w } = loadApp();
 const ev = (s) => w.eval(s);
+test('2026-12-29: 화면에서 제거 — 체크박스·설정 없음, 예전에 체크해 둔 공고도 비교 창이 뜨지 않음', () => {
+  assert.equal(w.document.getElementById('chk-자사최적제안'), null);
+  ev(`state.bid.자사최적제안=true;state.settings.jasaOpt={defaultOn:true};`);
+  assert.equal(ev('jasaOptChecked()'), false);
+  ev('delete state.bid.자사최적제안;delete state.settings.jasaOpt;JASA_OPT_ENABLED=true;'); // 아래는 남겨 둔 계산 코드 확인용
+});
 const base = {is자사:false,지역:'대전',공사업종:'전기',공사업등록일:'2010-01-01',부채비율:40,유동비율:200,시평액:5000000000,실적5:3000000000,일자리가점:0};
 const co = (o) => Object.assign({}, base, o);
 

@@ -567,9 +567,6 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
       <h2>2. 조합 (기본 2개 · 필요 시 추가, 슬롯은 최대 5)
         <span id="combo-summary" style="font-size:11px;color:#6b7280;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;flex:0 1 auto"></span>
         <button class="btn btn-sm" id="btn-auto-compose" style="margin-left:auto;background:#7c3aed;color:#fff;font-weight:700;white-space:nowrap;flex:0 0 auto" title="현재 조합슬롯에서 비어 있는 부분만 채웁니다. 지역업체만 있으면 지역 지분율과 필요업체·지분율을, 지역 지분율까지 있으면 나머지 필요업체·지분율을 채웁니다. 입력된 지분율과 전송·비교 조합은 바꾸지 않습니다.">자동구성</button>
-        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;color:#b45309;font-weight:700" title="체크 후 조합결과TXT를 누르면 내 구성과 자사 최적 조합 제안을 좌우로 비교합니다(우선순위·허용폭은 설정 > 조합 > 자사 최적 조합 제안)">
-          <input type="checkbox" id="chk-자사최적제안">자사최적제안
-        </label>
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 모든 조합의 확정메세지 맨 아래에 최대지분율 계산 근거(시평÷투찰예상=최대지분%)를 표기">
           <input type="checkbox" id="chk-표시최대지분">최대지분
         </label>
@@ -11857,7 +11854,9 @@ function jasaOptSettings(){
   if(typeof o.defaultOn!=='boolean')o.defaultOn=JASA_OPT_DEFAULTS.defaultOn;
   return o;
 }
-function jasaOptChecked(){var v=state.bid&&state.bid.자사최적제안;return (typeof v==='boolean')?v:jasaOptSettings().defaultOn;}
+// 2026-12-29(사용자 요청): 자사최적제안 기능을 화면(조합 섹션 체크박스·설정 > 조합)에서 뺌. 계산 코드는 남겨 두며 true로 바꾸고 체크박스를 되살리면 복구된다.
+var JASA_OPT_ENABLED=false;
+function jasaOptChecked(){if(!JASA_OPT_ENABLED)return false;var v=state.bid&&state.bid.자사최적제안;return (typeof v==='boolean')?v:jasaOptSettings().defaultOn;}
 function _jasaDb(name){return state.db.find(function(x){return x.업체명===name;});}
 function _jasaSlotFromDb(base,cc){
   var pd=getCompPerfData(cc,'전기');
@@ -14584,7 +14583,7 @@ function bind(){
                 '<b>N</b> 자리에 순신인도 값이 부호까지 포함되어(예: -0.39) 들어갑니다. 괄호 [ ]도 입력한 그대로 표시됩니다. 기본값은 [보완불가]이고, 비워두면 멘트를 붙이지 않습니다.'+
               '</div>'+
             '</div>'+
-            jasaOptTabHTML()+
+            (JASA_OPT_ENABLED?jasaOptTabHTML():'')+
           '</div>'+
         '</div>'+
         '<div class="settings-tabpage" data-stabpage="agent" style="display:none">'+agentTabHTML()+'</div>'+
