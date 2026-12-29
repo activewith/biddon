@@ -49,3 +49,14 @@ test('업체등록: 실적업체 오른쪽 메뉴에서 여러 지역 선택·�
   assert.equal($('#m-필수지역 [data-mr="대전"]').checked, true); ev(`MODAL_ROOT.innerHTML=''`);
   ev(`save();state.db=[];load();`); assert.equal(J(`state.db.find(function(c){return c.업체명==='실C';}).필수협정지역`).length, 2);
 });
+test('실적업체 체크 시에만 필수 협정지역 선택 가능(업체등록·경영확인서 메뉴 공통)', () => {
+  setup([[]], [rg('지1'), ...P(['대전'], {is실적:false})]);
+  ev(`canManageCompanyDB=function(){return true;};openCompanyModal(state.db.findIndex(function(c){return c.업체명==='실C';}))`);
+  const st = () => { const d = $('#m-필수지역'); return [d.style.pointerEvents === 'none', d.querySelector('summary').tabIndex, [...d.querySelectorAll('[data-mr]')].every((x) => x.disabled)]; };
+  assert.deepEqual(st(), [true, -1, true]);
+  const cb = $('#m-is실적'); const flip = (v) => { cb.checked = v; cb.dispatchEvent(new w.Event('change', {bubbles:true})); };
+  flip(true); assert.deepEqual(st(), [false, 0, false]);
+  flip(false); assert.deepEqual(st(), [true, -1, true]);
+  for (const on of [true, false]) assert.equal(/data-mr="대전"[^>]*disabled/.test(ev(`mustRegionHTML('m-c',{is실적:${on}})`)), !on);
+  ev(`document.querySelectorAll('.modal-back').forEach(function(x){x.remove();});`);
+});

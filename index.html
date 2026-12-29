@@ -11253,6 +11253,8 @@ function openPerfRankModal(opts){
   function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);}
   document.body.appendChild(ov);render(addName?list.indexOf(addName):null); // 이 업체 줄을 초록 테두리로 표시
 }
+// 실적업체가 아니면 필수 협정지역 메뉴는 열리지 않는다
+document.addEventListener('toggle',function(ev){var d=ev.target;if(d&&d.classList&&d.classList.contains('must-region')&&d.open){var sm=d.querySelector('summary');if(sm&&sm.getAttribute('aria-disabled')==='true')d.open=false;}},true);
 // 업체등록/확인서 모달의 '실적업체' 체크 → 순위 팝업
 document.addEventListener('change',function(ev){
   var t=ev.target;if(!t||!t.id||(t.id!=='m-is실적'&&t.id!=='m-c-is실적')||!t.checked)return;
@@ -11313,10 +11315,15 @@ function mustRegionHTML(pre,c){
   cur.forEach(function(x){if(list.indexOf(x)<0)list.push(x);});
   var on=!!(c&&c.is실적);
   return '<details id="'+pre+'-필수지역" class="must-region" style="position:relative;font-size:12px;'+(on?'':'opacity:.45;pointer-events:none')+'" title="선택한 지역의 공고에서 이 업체가 아직 구성되지 않았으면 조합 제목줄에 남은 필수업체로 표시합니다(실적업체 체크 시 적용)">'+
-    '<summary style="cursor:pointer;list-style:none;border:1px solid var(--border);border-radius:5px;padding:3px 8px;background:#fff;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis"><span data-mr-label>'+esc(mustRegionLabel(cur))+'</span> ▾</summary>'+
+    '<summary'+(on?'':' tabindex="-1" aria-disabled="true"')+' style="cursor:pointer;list-style:none;border:1px solid var(--border);border-radius:5px;padding:3px 8px;background:#fff;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis"><span data-mr-label>'+esc(mustRegionLabel(cur))+'</span> ▾</summary>'+
     '<div style="position:absolute;z-index:60;top:calc(100% + 2px);left:0;background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:6px;width:250px;max-height:230px;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:2px 6px">'+
-    list.map(function(x){return '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;margin:0;font-weight:400;font-size:12px;white-space:nowrap;text-align:left"><input type="checkbox" data-mr="'+esc(x)+'"'+(cur.indexOf(x)>=0?' checked':'')+' style="width:auto;margin:0">'+esc(x)+'</label>';}).join('')+
+    list.map(function(x){return '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;margin:0;font-weight:400;font-size:12px;white-space:nowrap;text-align:left"><input type="checkbox" data-mr="'+esc(x)+'"'+(cur.indexOf(x)>=0?' checked':'')+(on?'':' disabled')+' style="width:auto;margin:0">'+esc(x)+'</label>';}).join('')+
     '</div></details>';
+}
+function setMustRegionEnabled(e,on){ // 실적업체 체크 시에만 선택 가능(마우스·키보드 모두). 선택값은 지우지 않는다
+  e.style.opacity=on?'':'.45';e.style.pointerEvents=on?'':'none';if(!on)e.open=false;
+  var sm=e.querySelector('summary');if(sm){sm.tabIndex=on?0:-1;sm.setAttribute('aria-disabled',on?'false':'true');}
+  e.querySelectorAll('[data-mr]').forEach(function(x){x.disabled=!on;});
 }
 function mustRegionLabel(a){return a.length?'필수 협정지역: '+a.join(', '):'필수 협정지역';}
 function readMustRegionValues(pre){
@@ -11330,7 +11337,7 @@ function setMustRegionValues(pre,c){
 document.addEventListener('change',function(ev){
   var t=ev.target;if(!t)return;
   if(t.dataset&&t.dataset.mr!=null&&t.closest){var d=t.closest('.must-region');if(d)d.querySelector('[data-mr-label]').textContent=mustRegionLabel(readMustRegionValues(d.id.replace(/-필수지역$/,'')));return;}
-  if(t.id==='m-is실적'||t.id==='m-c-is실적'){var e=document.getElementById(t.id.replace('is실적','필수지역'));if(e){e.style.opacity=t.checked?'':'.45';e.style.pointerEvents=t.checked?'':'none';if(!t.checked)e.open=false;}}
+  if(t.id==='m-is실적'||t.id==='m-c-is실적'){var e=document.getElementById(t.id.replace('is실적','필수지역'));if(e)setMustRegionEnabled(e,t.checked);}
 });
 document.addEventListener('click',function(ev){document.querySelectorAll('details.must-region[open]').forEach(function(d){if(!d.contains(ev.target))d.open=false;});});
 // ── 자동구성 엔진 ──
