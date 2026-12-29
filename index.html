@@ -4601,8 +4601,12 @@ function getBidSiteUrl(적격기준){
 // opener를 끊으면 이름으로 창을 다시 찾지 못하므로 유지한다. 이 앱이 열지 않은 창은 브라우저 보안상 감지할 수 없다.
 function openBidSiteWindow(url){
   var name='bidsite_'+url.replace(/^https?:\/\//i,'').split(/[\/?#]/)[0].replace(/[^a-z0-9]/gi,'_');
-  var win=window.open('',name,'width='+Math.min(1400,screen.availWidth||1400)+',height='+Math.min(900,screen.availHeight||900)+',resizable=yes,scrollbars=yes');
+  // 나라장터처럼 창 이름을 스스로 바꾸는 사이트는 이름으로 못 찾으므로, 연 창의 연결을 먼저 확인한다(앱 새로고침 전까지 유지).
+  var wins=window.__BID_SITE_WINS||(window.__BID_SITE_WINS={});
+  var win=wins[name]&&!wins[name].closed?wins[name]:null;
+  if(!win)win=window.open('',name,'width='+Math.min(1400,screen.availWidth||1400)+',height='+Math.min(900,screen.availHeight||900)+',resizable=yes,scrollbars=yes');
   if(!win)return null;
+  wins[name]=win;
   var fresh=false;
   try{fresh=win.location.href==='about:blank';}catch(e){} // 다른 사이트가 열린 창은 접근 오류 = 이미 열려 있음
   if(fresh)win.location.href=url;

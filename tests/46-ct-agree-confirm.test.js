@@ -8,7 +8,7 @@ const $ = (id) => w.document.getElementById(id);
 const btns = () => Array.from(w.document.querySelectorAll('#m-ct-txt .ct-cf'));
 let wins = {}, nav = [], focused = [];
 function setup(inst) {
-  wins = {}; nav = []; focused = [];
+  wins = {}; nav = []; focused = []; w.__BID_SITE_WINS = {};
   w.open = (u, n) => { // 이름이 같은 창이 있으면 재사용, 다른 사이트로 이동한 창은 주소 읽기 불가
     if (!wins[n]) { let moved = false; wins[n] = { focus: () => focused.push(n), location: {
       get href() { if (moved) throw new Error('cross-origin'); return 'about:blank'; }, set href(v) { moved = true; nav.push(v); } } }; }
@@ -90,4 +90,14 @@ test('비교 조합 줄에는 확정 버튼 없음(협정진행 후·순서 이�
   $('m-ct-agree').click(); assert.deepEqual(cis(), ['0']);
   ev('ctDropCombo(2,1);window.__CT_KEEP=true;exportCombosText()');
   assert.deepEqual(cis(), ['0']); assert.equal(btns()[0].disabled, false);
+});
+
+test('창 이름을 바꾸는 사이트(나라장터): 열려 있으면 같은 창, 닫았으면 새 창', () => {
+  setup('조달청');
+  $('m-ct-agree').click(); const first = Object.values(wins)[0];
+  wins = {}; // 사이트가 창 이름을 바꿔 이름으로는 못 찾는 상태
+  $('m-ct-agree').click();
+  assert.equal(Object.keys(wins).length, 0); assert.deepEqual(nav, ['https://www.g2b.go.kr/']); assert.equal(focused.length, 2);
+  first.closed = true; $('m-ct-agree').click();
+  assert.equal(nav.length, 2);
 });
