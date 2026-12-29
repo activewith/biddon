@@ -1,4 +1,4 @@
-// 2026-12-29: 조합결과TXT [협정진행] → 입찰페이지 새 창 + 조합별 [확정] 활성화 → 확정메세지를 TXT 창 위에 표시
+// 2026-12-29: 조합결과TXT [협정진행] → 입찰페이지 창(있으면 재사용) / 조합별 [확정](항상 활성) → 확정메세지를 TXT 창 위에 표시
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load-app');
@@ -6,20 +6,31 @@ const { window: w } = loadApp();
 const ev = (s) => w.eval(s);
 const $ = (id) => w.document.getElementById(id);
 const btns = () => Array.from(w.document.querySelectorAll('#m-ct-txt .ct-cf'));
-let opened = [];
+let wins = {}, nav = [], focused = [];
 function setup(inst) {
-  opened = []; w.open = (u) => { opened.push(u); return {}; };
+  wins = {}; nav = []; focused = [];
+  w.open = (u, n) => { // 이름이 같은 창이 있으면 재사용, 다른 사이트로 이동한 창은 주소 읽기 불가
+    if (!wins[n]) { let moved = false; wins[n] = { focus: () => focused.push(n), location: {
+      get href() { if (moved) throw new Error('cross-origin'); return 'about:blank'; }, set href(v) { moved = true; nav.push(v); } } }; }
+    return wins[n];
+  };
   ev(`MODAL_ROOT2.innerHTML='';state.db=[];state.settings.eligGuideUrls={};state.bid=Object.assign(defaultBidObj(),{공고명:'가나공사',적격기준:'${inst}',추정가격:1461690000,기초금액:1607859000});
   state.combos=['갑전기','을전기'].map(function(n){var c=emptyCombo();c.slots[0]=Object.assign(emptySlot(),{업체명:n,지분율:100});return c;});exportCombosText();`);
 }
 
-test('기본 비활성 → 협정진행 → 새 창 + 활성화', () => {
+test('확정은 처음부터 활성, 협정진행과 무관', () => {
   setup('한전');
   assert.equal(btns().length, 2);
-  assert.ok(btns().every((b) => b.disabled));
-  $('m-ct-agree').click();
-  assert.deepEqual(opened, ['https://srm.kepco.net/']);
-  assert.ok(btns().every((b) => !b.disabled));
+  assert.ok(btns().every((b) => !b.disabled && !b.classList.contains('ct-cf-done')));
+  btns()[0].click(); assert.ok($('m-cf-txt')); assert.deepEqual(nav, []);
+});
+
+test('협정진행: 없으면 새 창, 있으면 다시 불러오지 않고 앞으로, 다른 발주처는 다른 창', () => {
+  setup('한전');
+  $('m-ct-agree').click(); $('m-ct-agree').click();
+  assert.deepEqual(nav, ['https://srm.kepco.net/']); assert.equal(focused.length, 2);
+  ev("state.bid.적격기준='LH';exportCombosText()"); $('m-ct-agree').click();
+  assert.deepEqual(nav, ['https://srm.kepco.net/', 'https://ebid.lh.or.kr/']); assert.equal(Object.keys(wins).length, 2);
 });
 
 test('확정 → TXT 창은 유지된 채 확정메세지 표시, 누른 버튼만 흐린 블루', () => {
@@ -40,7 +51,7 @@ test('부적격 조합: 경고에서 아니오면 색 유지, 예면 완료 표�
   assert.ok($('m-cf-txt')); assert.ok(btns()[0].classList.contains('ct-cf-done'));
 });
 
-test('순서 이동 후에도 활성·완료 상태가 조합을 따라감, 새로 열면 초기화', () => {
+test('순서 이동 후에도 완료 상태가 조합을 따라감, 새로 열면 초기화', () => {
   setup('한전'); $('m-ct-agree').click(); btns()[1].click(); $('m-cf-close').click();
   w.document.querySelector('[data-ct-grip="1"]').dispatchEvent(new w.MouseEvent('mousedown', { bubbles: true, button: 0 }));
   w.document.dispatchEvent(new w.MouseEvent('mousemove', { bubbles: true, clientY: -5 }));
@@ -49,7 +60,7 @@ test('순서 이동 후에도 활성·완료 상태가 조합을 따라감, 새�
   assert.deepEqual(btns().map((b) => [b.disabled, b.classList.contains('ct-cf-done')]), [[false, true], [false, false]]);
   btns()[0].click(); assert.match($('m-cf-txt').value, /을전기/); $('m-cf-close').click();
   ev('exportCombosText()');
-  assert.ok(btns().every((b) => b.disabled && !b.classList.contains('ct-cf-done')));
+  assert.ok(btns().every((b) => !b.disabled && !b.classList.contains('ct-cf-done')));
 });
 
 test('복사 텍스트에 확정 버튼 글자 없음', () => {

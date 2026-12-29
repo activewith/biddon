@@ -415,7 +415,6 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
 .ct-memo:focus{border-style:solid}
 .ct-cf{user-select:none;display:inline-block;margin-left:24px;padding:0 10px;border:1px solid #2563eb;border-radius:3px;background:#2563eb;color:#fff;font-size:11px;font-weight:600;line-height:16px;font-family:inherit;cursor:pointer}
 .ct-cf.ct-cf-done{background:#bfdbfe;border-color:#93c5fd;color:#1e40af}
-.ct-cf:disabled{background:#e5e7eb;border-color:#d1d5db;color:#9ca3af;cursor:not-allowed}
 .ct-memo.ct-memo-empty::before{content:attr(data-ph);color:#b8a27a;pointer-events:none}
 </style>
 </head>
@@ -4596,6 +4595,19 @@ function getBidSiteUrl(적격기준){
   var u=String(getEligGuideUrl(적격기준)||'').trim();
   if(/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([\/?#]\S*)?$/i.test(u))return /^https?:\/\//i.test(u)?u:'https://'+u;
   return Object.prototype.hasOwnProperty.call(DEFAULT_BID_SITE_URLS,적격기준)?DEFAULT_BID_SITE_URLS[적격기준]:'';
+}
+// 입찰페이지 창 열기 — 사이트(호스트)마다 창 이름을 고정해, 이미 열린 창이 있으면 새로고침 없이 맨 앞으로만 가져온다.
+// 빈 주소로 열면 기존 창은 보던 페이지가 유지되고, 없을 때만 about:blank 새 창이 생긴다(그때만 주소로 이동).
+// opener를 끊으면 이름으로 창을 다시 찾지 못하므로 유지한다. 이 앱이 열지 않은 창은 브라우저 보안상 감지할 수 없다.
+function openBidSiteWindow(url){
+  var name='bidsite_'+url.replace(/^https?:\/\//i,'').split(/[\/?#]/)[0].replace(/[^a-z0-9]/gi,'_');
+  var win=window.open('',name,'width='+Math.min(1400,screen.availWidth||1400)+',height='+Math.min(900,screen.availHeight||900)+',resizable=yes,scrollbars=yes');
+  if(!win)return null;
+  var fresh=false;
+  try{fresh=win.location.href==='about:blank';}catch(e){} // 다른 사이트가 열린 창은 접근 오류 = 이미 열려 있음
+  if(fresh)win.location.href=url;
+  try{win.focus();}catch(e){}
+  return win;
 }
 // 이 조합(ci)이 전체표시(state.bid.표시안내URL) 또는 개별표시(combo.표시안내URL) 중 하나라도 켜져 있으면
 // 현재 적격기준의 안내(URL)를 확정메모에 반영(40byte로 잘라서). 화면에 이미 그려진 입력칸이 있으면 그 값도 즉시 갱신.
@@ -10921,9 +10933,9 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
   var _ctGrpN={0:0,1:0};
   _rawTxt.split('\n').forEach(function(ln){var mm=/^\uE004(\d+)\uE005/.exec(ln);if(mm)_ctGrpN[state.combos[+mm[1]]&&state.combos[+mm[1]].비교?1:0]++;});
   var _ctMvHas=false;
-  // 2026-12-29: 협정진행/확정 진행상태 — 창을 새로 열면 초기화, 순서 이동 등으로 창을 다시 그릴 때(__CT_KEEP)만 유지.
+  // 2026-12-29: 확정 누름 표시(흐린 블루) — 창을 새로 열면 초기화, 순서 이동 등으로 창을 다시 그릴 때(__CT_KEEP)만 유지.
   // 순서가 바뀌어도 따라가도록 번호가 아니라 조합 객체로 기억한다.
-  var _ctAg=(window.__CT_KEEP&&window.__CT_AGREE)||{on:false,done:[]};
+  var _ctAg=(window.__CT_KEEP&&window.__CT_AGREE)||{done:[]};
   window.__CT_AGREE=_ctAg;window.__CT_KEEP=false;
   var _ctCombos=state.combos.slice();
   var _ctHtml=_rawTxt.split('\n').map(function(ln){
@@ -10943,7 +10955,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
       }
       // 비교 조합 줄에는 확정 버튼을 두지 않는다(같은 업체로 중복 협정되는 사고 방지)
       var _cfDone=_ctAg.done.indexOf(_ctCombos[mvCi])>=0;
-      if(!cmpG)h+='<button type="button" class="ct-cf'+(_cfDone?' ct-cf-done':'')+'" contenteditable="false" data-ct-cf="'+mvCi+'"'+(_ctAg.on?'':' disabled')+' title="확정메세지 열기 — [협정진행]을 누르면 활성화됩니다">확정</button>';
+      if(!cmpG)h+='<button type="button" class="ct-cf'+(_cfDone?' ct-cf-done':'')+'" contenteditable="false" data-ct-cf="'+mvCi+'" title="확정메세지 열기">확정</button>';
     }
     // 메모칸은 본문(편집 영역) 안의 독립 편집칸 — 드래그·Ctrl+A 선택에 함께 포함된다
     if(hasMemo)h+='<span class="ct-memo-wrap" contenteditable="false">\n\n<span id="m-ct-memo" class="ct-memo'+(_ctMemo?'':' ct-memo-empty')+'" contenteditable="plaintext-only" spellcheck="false" data-ph="메모 입력 (복사·저장에 함께 포함)" title="조합 메모 — 이 공고에 저장되고 복사·저장 텍스트에 포함됩니다">'+esc(_ctMemo)+'</span></span>';
@@ -10966,7 +10978,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
       ((_dupHas||_badHas)?'<div style="font-size:11px;color:#64748b;margin-top:4px">※ '+(_dupHas?'<b>굵게</b> = 다른 조합과 중복된 업체':'')+(_dupHas&&_badHas?' · ':'')+(_badHas?'<span style="color:#dc2626">적색 줄</span> = 부적격 조합':'')+' (복사/저장 텍스트에는 서식 없음)</div>':'')+
       (_ctMvHas?'<div style="font-size:11px;color:#64748b;margin-top:2px">※ 줄 앞 ⠿ 를 잡고 끌어 놓으면 조합 순서 이동(조합슬롯 순서도 함께 바뀜, 비교 조합끼리만 이동). 이동하면 창에서 직접 고친 내용은 초기화됩니다(메모칸은 유지). 복사/저장 텍스트에는 ⠿ 없음.</div>':'')+
       '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">'+
-        '<button class="btn" id="m-ct-agree" style="margin-right:auto;padding:4px 14px;font-size:13px;font-weight:700" title="'+esc((b.적격기준||'')+' 입찰페이지를 새 창으로 열고 조합별 [확정] 버튼을 활성화합니다')+'">협정진행</button>'+
+        '<button class="btn" id="m-ct-agree" style="margin-right:auto;padding:4px 14px;font-size:13px;font-weight:700" title="'+esc((b.적격기준||'')+' 입찰페이지를 엽니다. 이 버튼으로 이미 열어둔 창이 있으면 그 창을 맨 앞으로 가져옵니다')+'">협정진행</button>'+
         '<button class="btn btn-ghost" id="m-ct-copy" style="padding:4px 12px;font-size:12px">📋 복사</button>'+
         '<button class="btn" id="m-ct-save" style="background:#059669;padding:4px 14px;font-size:13px;font-weight:700">💾 저장</button>'+
       '</div>'+
@@ -11027,16 +11039,11 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
   })();
   document.getElementById('m-ct-agree').onclick=function(){
     var url=getBidSiteUrl(b.적격기준);
-    if(url){
-      var win=window.open(url,'_blank','width='+Math.min(1400,screen.availWidth||1400)+',height='+Math.min(900,screen.availHeight||900)+',resizable=yes,scrollbars=yes');
-      if(win){try{win.opener=null;}catch(e){}}
-      else toast('팝업이 차단되었습니다. 브라우저에서 팝업을 허용한 뒤 다시 누르세요','bad');
-    }else toast((b.적격기준||'적격기준 미선택')+' — 등록된 입찰페이지 주소가 없습니다. 설정 > 공고/적격 > 적격(발주처)메모의 안내(URL)에 입력하세요','bad');
-    _ctAg.on=true;
-    Array.prototype.forEach.call(_ctBox.querySelectorAll('.ct-cf'),function(x){x.disabled=false;});
+    if(!url){toast((b.적격기준||'적격기준 미선택')+' — 등록된 입찰페이지 주소가 없습니다. 설정 > 공고/적격 > 적격(발주처)메모의 안내(URL)에 입력하세요','bad');return;}
+    if(!openBidSiteWindow(url))toast('팝업이 차단되었습니다. 브라우저에서 팝업을 허용한 뒤 다시 누르세요','bad');
   };
   _ctBox.addEventListener('click',function(ev){
-    var bt=ev.target.closest('[data-ct-cf]');if(!bt||bt.disabled)return;
+    var bt=ev.target.closest('[data-ct-cf]');if(!bt)return;
     ev.preventDefault();
     var cb=_ctCombos[Number(bt.dataset.ctCf)],ci=state.combos.indexOf(cb);
     if(ci<0){toast('조합이 변경되었습니다. 조합결과TXT를 닫고 다시 열어주세요','bad');return;}
