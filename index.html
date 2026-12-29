@@ -7042,17 +7042,8 @@ function getDbByType(grp,calc,currentCi,currentSi){
   }
   else if(grp==='지역'){
     list=state.db.filter(function(c){return regionMatchCo(지역들,c);});
-    // 단독입찰 가능+감점없는 업체 제외 (감점 있는 업체는 항상 표시)
-    var _지역E6=kepcoAwareE6(calc);
-    if((_지역E6>0||(calc&&calc.실적면제))&&!(calc&&calc.isKEPCO)){ // 2026-10-27: 한전은 단독가능 업체도 지역 목록에 노출
-      list=list.filter(function(c){
-        var _pd4=getCompPerfData(c,calc&&calc.공종||'전기');
-        var 실적OK=Number((calc.use3yr?_pd4.실적3:_pd4.실적5)||0)>=_지역E6;
-        var 시평OK=(!calc.E3)||Number(_pd4.시평액||0)>=calc.E3;
-        var 감점없음=getEffectiveDeduction(c,calc).value<=0;
-        return !감점없음||!(실적OK&&시평OK); // 감점있으면 항상 포함
-      });
-    }
+    // 단독가능 업체 제외 — 2026-12-29: 판정은 isRegionSoloPossible 한 곳에서(신인도 합산 판정). 한전은 그대로 노출
+    if(calc)list=list.filter(function(c){return !isRegionSoloPossible(c,calc);});
   }
   else if(grp==='실적')list=state.db.filter(function(c){return c.is실적;});
   else if(grp==='자사')list=state.db.filter(function(c){return c.is자사;});
@@ -7129,25 +7120,19 @@ function isShareShort(c,grp,calc){
   var 최대=calc.isLH&&calc.lh지분율기준?Math.floor((Number(_pd.시평액)/_기준)*1000)/10:FLOOR1((Number(_pd.시평액)/_기준)*100);
   return 최대<최하;
 }
-// 2026-10-20: 단독가능(감점없음+실적·시평 충족) 판정을 buildTypeCompanyOptions 내부에서 꺼내 공용화 —
+// 2026-10-20: 단독가능 판정을 buildTypeCompanyOptions 내부에서 꺼내 공용화 —
 // 자동분배의 우선협정업체 투입 판정(isEligibleForNeedType)에서도 같은 기준을 쓰기 위함.
 function isRegionSoloPossible(c,calc){
   if(!calc)return false;
   // 2026-10-27: 한전은 대부분 단독 입찰이라 단독가능 업체도 업체선택 목록에 그대로 노출(지역/필요/실적/자사 고정칸 제외 안 함)
   if(calc.isKEPCO)return false;
-  var _regionE6R=kepcoAwareE6(calc);
-  if(!(_regionE6R>0)&&!calc.실적면제)return false;
-  var _pdR=getCompPerfData(c,calc.공종||'전기');
-  var 실적OKR=Number((calc.use3yr?_pdR.실적3:_pdR.실적5)||0)>=_regionE6R;
-  var 시평OKR=(!calc.E3)||Number(_pdR.시평액||0)>=calc.E3;
-  var 감점없음R=getEffectiveDeduction(c,calc).value<=0;
-  // 철도공단 100점 배점제(별표3, 3억~100억) 구간은 실적·시평·감점만으로는 단독가능 여부를 판단할 수 없음 —
-  // 기술점수(경력기술자)를 포함한 95점 이상 여부를 실제로 시뮬레이션해야 함. 2026-08-13
-  if(calc.isRail&&railScoreTier(calc.E5)){
-    var _rsR=시평OKR?railSoloScore(c,calc):null;
-    return !!(_rsR&&_rsR.ok);
-  }
-  return !!(감점없음R&&실적OKR&&시평OKR);
+  if(!(kepcoAwareE6(calc)>0)&&!calc.실적면제)return false;
+  // 2026-12-29(사용자 확정): 단독가능 = 자사 단독 판정과 같은 판정식(calcSlot, 지분 100%)으로 적격.
+  // 실적 부족·경영 감점을 신인도로 메워 합산 기준을 넘으면 단독가능이다. 철도공단은 기술점수까지 포함한 총점으로 판정.
+  // 복합공종은 종전처럼 전기 몫만 본다(분담업체 유무는 단독가능 분류와 무관).
+  if(calc.E3>0&&Number(getCompPerfData(c,calc.공종||'전기').시평액||0)<calc.E3)return false; // 시평제한은 신인도로 메울 수 없음
+  var _cS=isComplexGongjong(calc.공종)?Object.assign({},calc,{공종:'전기',분담시평:null}):calc;
+  return !!calcSlot(genericSoloCombo(c,_cS),_cS).적격;
 }
 // 2026-10-20: 해당 업체가 이 조합·슬롯의 '필요' 유형 업체선택 목록(구분선 위 정상 후보)에 포함되는지.
 // buildTypeCompanyOptions('필요')와 동일 기준: getDbByType('필요') → 지분미달 제외 → 지역 단독가능 업체 제외.
@@ -11822,7 +11807,7 @@ function openBaseRegionModal(d){
     return '<tr><td style="'+td+';white-space:nowrap">조합 #'+(f.ci+1)+(f.sent?tag('전송됨','#b45309'):'')+'</td><td style="'+td+'">'+f.names.map(function(x){return (x.region?'<b>'+esc(x.name)+'</b>':esc(x.name))+' '+TRIMDEC(x.share);}).join(' : ')+'</td><td style="'+td+'">'+(f.was?'적격 → ':'')+'<b style="color:#dc2626">'+esc(f.reason)+'</b>'+
       f.over.map(function(o){return '<br>'+esc(o.name)+' '+TRIMDEC(o.share)+'% &gt; 최대 '+TRIMDEC(o.max)+'%';}).join('')+'</td></tr>';}).join(''));
   if(d.solo.length)h+=sec('③ 단독가능으로 바뀐 구성업체 ('+d.solo.length+')','#b45309',d.solo.map(function(s){
-    return '<tr><td style="'+td+';white-space:nowrap"><b>'+esc(s.name)+'</b></td><td style="'+td+'">조합 '+s.ci.map(function(i){return '#'+(i+1);}).join(', ')+' · 실적 '+N(s.perf)+' ≥ 실적제한 '+N(e61)+'</td></tr>';}).join(''));
+    return '<tr><td style="'+td+';white-space:nowrap"><b>'+esc(s.name)+'</b></td><td style="'+td+'">조합 '+s.ci.map(function(i){return '#'+(i+1);}).join(', ')+' · 실적 '+N(s.perf)+(s.perf<e61?' &lt; 실적제한 '+N(e61)+' (신인도로 보완)':' ≥ 실적제한 '+N(e61))+'</td></tr>';}).join(''));
   if(d.missOld.length)h+='<div style="font-weight:700;font-size:13px;color:#475569;margin:12px 0 4px">변경 전부터 구성 대상이지만 조합에 없는 지역업체 ('+d.missOld.length+')</div>'+
     '<div style="font-size:12px;line-height:1.9">'+d.missOld.map(function(m){return '<span style="display:inline-block;border:1px solid var(--border);border-radius:4px;padding:0 6px;margin:0 4px 4px 0">'+nm(m)+' '+TRIMDEC(m.max1)+'%</span>';}).join('')+'</div>';
   var chg=function(l,a,b){return Math.round(a||0)===Math.round(b||0)?'':'<div>'+l+' '+N(a)+' → <b>'+N(b)+'</b></div>';};
