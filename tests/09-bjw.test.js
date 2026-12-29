@@ -47,14 +47,14 @@ test('만료 알람: 자사만, 30일 이내·만료됨 표시', () => {
   assert.strictEqual(plain(w.getExpiryAlerts(c)).filter((x) => x.kind === '변전전기원').length, 0);
 });
 
-test('업체등록: 1회성(임시) 맨 왼쪽, 자사 체크 시에만 변전전기원 패널, 저장', () => {
+test('업체등록: 분류 라디오 순서, 자사 선택 시에만 변전전기원 패널, 저장', () => {
   const d = w.document;
   w.eval('canManageCompanyDB=function(){return true;}');
   w.eval("state.db.push({업체명:'테스트전력',사업자번호:'999-99-99999'});");
   const idx = w.eval('state.db.length-1');
   w.openCompanyModal(idx);
-  const ids = [...d.querySelectorAll('#m-is임시,#m-is실적,#m-is자사')].map((e) => e.id);
-  assert.deepStrictEqual(ids, ['m-is임시', 'm-is실적', 'm-is자사']);
+  const ids = [...d.querySelectorAll('[name="m-kind"]')].map((e) => e.id);
+  assert.deepStrictEqual(ids, ['m-is자사', 'm-is실적', 'm-is임시', 'm-is일반']);
   const pan = d.getElementById('m-bjw-panel');
   assert.strictEqual(pan.style.display, 'none');
   const chk = d.getElementById('m-is자사');

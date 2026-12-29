@@ -10,7 +10,7 @@ const co = (o) => Object.assign({is자사:false,is실적:false,지역:'서울',�
 const rg = (n, o) => co(Object.assign({업체명:n,지역:'대전',실적5:0}, o));
 function setup(combos, db, bid) {
   ev(`state.bid=Object.assign(defaultBidObj(),${JSON.stringify(Object.assign({적격기준:'조달청',공종:'전기',추정가격:2e9,기초금액:2.2e9,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,지역의무지분:40,지역선택:['대전','충남'],구성업체수:3,기본지분율:65}, bid))});
-  state.db=${JSON.stringify(db)};state.settings.실적순위=['실A','실B','실C'];state.settings.실적군={실A:'a'};
+  state.db=${JSON.stringify(db)};state.settings.실적군={실A:'a'};
   state.combos=${JSON.stringify(combos)}.map(function(l){var c=emptyCombo();c.slots=l.map(function(x){return _bdaiSlot(state.db.find(function(y){return y.업체명===x[0];}),x[1]||0,x[2]||'지역',calcBid());});while(c.slots.length<3)c.slots.push(emptySlot());return c;});`);
 }
 const P = (must, o) => [co({업체명:'자사1',is자사:true}), co({업체명:'실A',is실적:true}), co({업체명:'실B',is실적:true}), co(Object.assign({업체명:'실C',is실적:true,필수협정지역:must}, o))];
@@ -40,7 +40,7 @@ test('자동구성·BiddAI 순서는 필수 지정과 무관', () => {
 test('업체등록: 실적업체 오른쪽 메뉴에서 여러 지역 선택·저장·다시 열기', () => {
   setup([[]], [rg('지1'), ...P([])]);
   ev(`canManageCompanyDB=function(){return true;};openCompanyModal(state.db.findIndex(function(c){return c.업체명==='실C';}))`);
-  const d = $('#m-필수지역'); assert.ok(d); assert.equal(d.previousElementSibling.textContent, '순위');
+  const d = $('#m-필수지역'); assert.ok(d); assert.equal(d.previousElementSibling.textContent, '군 전체');
   for (const x of ['대전','충남']) { const c = d.querySelector(`[data-mr="${x}"]`); c.checked = true; c.dispatchEvent(new w.Event('change', {bubbles:true})); }
   assert.match(d.querySelector('summary').textContent, /대전, 충남|충남, 대전/);
   $('#m-save').click();
@@ -54,7 +54,7 @@ test('실적업체 체크 시에만 필수 협정지역 선택 가능(업체등�
   ev(`canManageCompanyDB=function(){return true;};openCompanyModal(state.db.findIndex(function(c){return c.업체명==='실C';}))`);
   const st = () => { const d = $('#m-필수지역'); return [d.style.pointerEvents === 'none', d.querySelector('summary').tabIndex, [...d.querySelectorAll('[data-mr]')].every((x) => x.disabled)]; };
   assert.deepEqual(st(), [true, -1, true]);
-  const cb = $('#m-is실적'); const flip = (v) => { cb.checked = v; cb.dispatchEvent(new w.Event('change', {bubbles:true})); };
+  const cb = $('#m-is실적'); const flip = (v) => { const e = v ? cb : $('#m-is일반'); e.checked = true; e.dispatchEvent(new w.Event('change', {bubbles:true})); };
   flip(true); assert.deepEqual(st(), [false, 0, false]);
   flip(false); assert.deepEqual(st(), [true, -1, true]);
   for (const on of [true, false]) assert.equal(/data-mr="대전"[^>]*disabled/.test(ev(`mustRegionHTML('m-c',{is실적:${on}})`)), !on);

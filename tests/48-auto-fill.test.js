@@ -9,7 +9,7 @@ const out = (n,o) => co(Object.assign({업체명:n,지역:'서울',실적5:2e10}
 // combos: [[업체,지분,유형]...]
 function setup(combos, bid, db){
   ev(`state.bid=Object.assign(defaultBidObj(),${JSON.stringify(Object.assign({적격기준:'조달청',공종:'전기',추정가격:2e9,기초금액:2.2e9,업계평균부채비율:100,업계평균유동비율:100,최소지분율:10,지역의무지분:40,지역선택:['대전'],구성업체수:3,기본지분율:65}, bid))});`);
-  ev(`state.db=${JSON.stringify(db || [co({업체명:'지역1',개별최대지분율:60}), co({업체명:'지역2'}), co({업체명:'지역3',전기_우선협정:'실A'}), out('자사1',{is자사:true}), out('실A',{is실적:true}), out('실B',{is실적:true}), out('실C',{is실적:true})])};state.settings.실적순위=['실B','실C','실A'];`);
+  ev(`state.db=${JSON.stringify(db || [co({업체명:'지역1',개별최대지분율:60}), co({업체명:'지역2'}), co({업체명:'지역3',전기_우선협정:'실A'}), out('자사1',{is자사:true}), out('실A',{is실적:true}), out('실B',{is실적:true}), out('실C',{is실적:true})])};state.settings.실적군={실B:'a',실C:'b'};`);
   ev(`state.combos=${JSON.stringify(combos)}.map(function(l){var c=emptyCombo();c.slots=l.map(function(x){var d=state.db.find(function(y){return y.업체명===x[0];});return d?Object.assign(_bdaiSlot(d,x[1]||0,x[2]||'지역',calcBid()),{isRec:false}):emptySlot();});while(c.slots.length<Number(state.bid.구성업체수))c.slots.push(emptySlot());return c;});`);
 }
 const run = () => { ev(`var _o=document.getElementById('m-auto-fill');if(_o)_o.remove();runAutoFill();`); return state(); };

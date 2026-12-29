@@ -237,6 +237,7 @@ input.sj-ok{border-color:#16a34a!important}input.sj-ok::placeholder{color:#15803
 .type-실적{background:#fef9c3;color:#854d0e;font-weight:700}
 .type-자사{background:#dcfce7;color:#166534;font-weight:700}
 .type-임시{background:#ede9fe;color:#5b21b6;font-weight:700}
+.type-일반{background:#f1f5f9;color:#475569;font-weight:700}
 #err-banner{display:none;background:#fee2e2;color:#991b1b;padding:10px;border:1px solid #fecaca;border-radius:6px;margin:8px;font-family:monospace;font-size:12px;white-space:pre-wrap}
 .search-drop{display:none;position:absolute;top:100%;left:0;right:0;z-index:300;background:#fff;border:1px solid #c4b5fd;border-radius:4px;box-shadow:0 4px 14px rgba(0,0,0,.18);max-height:210px;overflow-y:auto;margin-top:2px}
 .search-drop.open{display:block}
@@ -1183,6 +1184,22 @@ function normalizeCompanyGroups(dbArr){
   });
   return changed;
 }
+// 2026-12-29(사용자 확정): 분류는 자사 / 실적사 / 1회성 / 일반 중 하나만. 저장 필드(is자사·is실적·is임시)는 그대로 쓰되 동시에 하나만 true, 모두 false면 일반.
+// 예전 데이터에 둘 이상 켜져 있으면 자사 > 실적사 > 1회성 순으로 하나만 남긴다(불러오기·동기화·복원·임포트 때마다, 멱등).
+function normalizeCompanyKinds(dbArr){
+  var jasaPerf=false,n=0;
+  (dbArr||[]).forEach(function(c){
+    if(!c)return;
+    if(c.is자사&&(c.is실적||c.is임시)){if(c.is실적)jasaPerf=true;c.is실적=false;c.is임시=false;n++;}
+    else if(c.is실적&&c.is임시){c.is임시=false;n++;}
+  });
+  // 자사가 실적사로도 체크돼 있어 받던 투찰확인 알림이 끊기지 않도록, 알림 대상에 자사를 켠다
+  if(jasaPerf&&state.settings){
+    var t=getBidCheckTargets();
+    if(t.실적&&!t.자사&&!t.전체){if(!state.settings.투찰알람||typeof state.settings.투찰알람!=='object')state.settings.투찰알람={};state.settings.투찰알람.targets={자사:true,실적:true,전체:false};}
+  }
+  return n;
+}
 function gistApplyData(obj){
   migrateV1(obj);migrateV2(obj);migrateV3(obj);migrateV4(obj);
   migrateV5(obj);migrateV6(obj);migrateV7(obj);migrateV8(obj);migrateV9(obj);migrateV10(obj);migrateV11(obj);migrateV12(obj);migrateV13(obj);
@@ -1196,6 +1213,7 @@ function gistApplyData(obj){
   if(obj.settings&&Array.isArray(obj.settings.regionList)&&obj.settings.regionList.length)state.settings.regionList=obj.settings.regionList.slice();
   if(obj.settings&&Array.isArray(obj.settings.실적순위))state.settings.실적순위=obj.settings.실적순위.slice(); // 2026-12-22 실적사 우선순위 복원 누락 수정
   if(obj.settings&&obj.settings.실적군&&typeof obj.settings.실적군==='object')state.settings.실적군=Object.assign({},obj.settings.실적군); // 2026-12-29 실적사 a·b·c군
+  normalizeCompanyKinds(state.db); // 2026-12-29 분류 단일화(설정 적용 뒤에 호출)
   if(obj.settings&&obj.settings.참여불가&&typeof obj.settings.참여불가==='object')state.settings.참여불가=normNoBidRule(obj.settings.참여불가);
   if(obj.settings&&obj.settings.companyAvg)Object.assign(state.settings.companyAvg,obj.settings.companyAvg);
   if(obj.settings&&obj.settings.eligNotes)Object.assign(state.settings.eligNotes,obj.settings.eligNotes);
@@ -1823,6 +1841,7 @@ function restoreStateFromBackupObj(obj){
   if(obj.settings&&Array.isArray(obj.settings.regionList)&&obj.settings.regionList.length)state.settings.regionList=obj.settings.regionList.slice();
   if(obj.settings&&Array.isArray(obj.settings.실적순위))state.settings.실적순위=obj.settings.실적순위.slice(); // 2026-12-22 실적사 우선순위 복원 누락 수정
   if(obj.settings&&obj.settings.실적군&&typeof obj.settings.실적군==='object')state.settings.실적군=Object.assign({},obj.settings.실적군); // 2026-12-29 실적사 a·b·c군
+  normalizeCompanyKinds(state.db); // 2026-12-29 분류 단일화(설정 적용 뒤에 호출)
   if(obj.settings&&obj.settings.참여불가&&typeof obj.settings.참여불가==='object')state.settings.참여불가=normNoBidRule(obj.settings.참여불가);
   if(obj.settings&&obj.settings.companyAvg)Object.assign(state.settings.companyAvg,obj.settings.companyAvg);
   if(obj.settings&&obj.settings.eligNotes)Object.assign(state.settings.eligNotes,obj.settings.eligNotes);
@@ -1945,6 +1964,7 @@ function load(){
     if(obj.settings&&Array.isArray(obj.settings.regionList)&&obj.settings.regionList.length)state.settings.regionList=obj.settings.regionList.slice();
   if(obj.settings&&Array.isArray(obj.settings.실적순위))state.settings.실적순위=obj.settings.실적순위.slice(); // 2026-12-22 실적사 우선순위 복원 누락 수정
   if(obj.settings&&obj.settings.실적군&&typeof obj.settings.실적군==='object')state.settings.실적군=Object.assign({},obj.settings.실적군); // 2026-12-29 실적사 a·b·c군
+  normalizeCompanyKinds(state.db); // 2026-12-29 분류 단일화(설정 적용 뒤에 호출)
   if(obj.settings&&obj.settings.참여불가&&typeof obj.settings.참여불가==='object')state.settings.참여불가=normNoBidRule(obj.settings.참여불가);
     if(obj.settings&&obj.settings.companyAvg)Object.assign(state.settings.companyAvg,obj.settings.companyAvg);
   if(obj.settings&&obj.settings.eligNotes)Object.assign(state.settings.eligNotes,obj.settings.eligNotes);
@@ -5493,7 +5513,8 @@ function bindBjwPanel(){
   var body=document.getElementById('m-bjw-body');if(!body)return;
   var chk=document.getElementById('m-is자사'),lab=document.getElementById('m-bjw-label'),pan=document.getElementById('m-bjw-panel');
   if(chk&&pan){
-    chk.addEventListener('change',function(){var on=chk.checked;pan.style.display=on?'':'none';if(lab)lab.style.display=on?'':'none';});
+    // 라디오는 해제되는 쪽에 change가 오지 않으므로 분류 버튼 전체에 건다
+    document.getElementsByName('m-kind').forEach(function(x){x.addEventListener('change',function(){var on=chk.checked;pan.style.display=on?'':'none';if(lab)lab.style.display=on?'':'none';});});
   }
   body.addEventListener('input',_bjwRefresh);
   body.addEventListener('change',_bjwRefresh);
@@ -7282,11 +7303,11 @@ function buildTypeCompanyOptions(grp,selected,calc,currentCi,currentSi){
   var _dedList=list.filter(hasDed);
   var _dedSet=new Set(_dedList.map(function(c){return c.업체명;}));
   var _mainList=list.filter(function(c){return !_dedSet.has(c.업체명);});
-  // 2026-12-22: '필요' 유형 = 자사 → 실적사(그룹별, 우선순위 순) → 그 외 그룹별 → 개별 → 감점.
-  // 그룹 안은 실적사 우선순위 순, 그룹끼리는 그 그룹의 최고 순위 업체 기준. 감점 있는 실적사는 기존대로 감점 섹터.
+  // 2026-12-22: '필요' 유형 = 자사 → 실적사(a→b→c군, 그룹별) → 그 외 그룹별 → 개별 → 감점.
+  // 감점 있는 실적사는 기존대로 감점 섹터.
   if(grp==='필요'){
-    var _rankL=perfRankList(),_tierOn=perfTierUsed(); // 2026-12-29: 군을 나눴으면 a군 → b군 → c군, 군 안에서 그룹별
-    var _perfL=_mainList.filter(function(c){return c.is실적;}).sort(function(a,b){return _rankL.indexOf(a.업체명)-_rankL.indexOf(b.업체명);});
+    var _tierOn=perfTierUsed(); // 2026-12-29: 군을 나눴으면 a군 → b군 → c군, 군 안에서 그룹별
+    var _perfL=_mainList.filter(function(c){return c.is실적;}).sort(perfTierCmp);
     if(_perfL.length){
       var _pg=[],_pgM={},_perfSet=new Set();
       _perfL.forEach(function(c){
@@ -8502,19 +8523,7 @@ function openCompanyModal(idx){
       '<textarea id="m-참고" rows="3" style="resize:vertical;font-size:13px">'+esc(c.참고||'')+'</textarea>'+
       '<label>계좌정보</label><input id="m-계좌정보" autocomplete="off" placeholder="은행명 계좌번호 예금주명 (예: 농협 37021002515 명인)" value="'+esc(c.계좌정보||'')+'">'+
       '<label>분류</label>'+
-      '<div style="display:flex;gap:16px;align-items:center;padding:4px 0">'+
-        '<label style="display:flex;align-items:center;gap:5px;cursor:pointer" title="1회성 업체. 마지막 조합구성 후 90일간 사용이 없으면 삭제/유지 확인 알림이 뜹니다">'+
-          '<input type="checkbox" id="m-is임시" '+(c.is임시?'checked':'')+'>'+
-          '<span class="badge type-임시">1회성(임시)</span></label>'+
-        '<label style="display:flex;align-items:center;gap:5px;cursor:pointer">'+
-          '<input type="checkbox" id="m-is실적" '+(c.is실적?'checked':'')+'>'+
-          '<span class="badge type-실적">실적업체</span></label>'+
-        '<button type="button" class="btn btn-sm btn-ghost" data-perf-rank-for="m" style="padding:1px 7px;font-size:11px" title="실적사 우선순위 보기/수정">순위</button>'+
-        mustRegionHTML('m',c)+
-        '<label style="display:flex;align-items:center;gap:5px;cursor:pointer">'+
-          '<input type="checkbox" id="m-is자사" '+(c.is자사?'checked':'')+'>'+
-          '<span class="badge type-자사">자사</span></label>'+
-      '</div>'+
+      companyKindHTML('m',c)+
       '<label style="color:#b45309;font-weight:700">한전(송전)</label>'+
       '<div style="display:flex;align-items:center;gap:8px;padding:4px 0;font-size:13px"><span>가공송전자격</span><span style="color:#9ca3af">|</span>'+
         '<select id="m-송전자격" style="font-size:13px;padding:2px 6px"><option value="">없음</option>'+SONGJEON_GRADES.map(function(g){return '<option value="'+g[0]+'"'+(c.송전자격===g[0]?' selected':'')+'>'+g[1]+'</option>';}).join('')+'</select></div>'+
@@ -8649,10 +8658,7 @@ function openCompanyModal(idx){
     fv('m-신용평가',c.신용평가||'');
     fv('m-참고',c.참고||'');
     if($('#m-안전보건시스템'))$('#m-안전보건시스템').value=c.안전보건시스템||'';
-    if($('#m-is실적'))$('#m-is실적').checked=!!c.is실적;
-    setMustRegionValues('m',c);
-    if($('#m-is자사'))$('#m-is자사').checked=!!c.is자사;
-    if($('#m-is임시'))$('#m-is임시').checked=!!c.is임시;
+    setMustRegionValues('m',c);setCompanyKind('m',c);
     bjwFillPanel(c.변전전기원);
     bjcFillPanel(c.변전케이블접속);
     fillBjs(c.변전전문자격);
@@ -8771,7 +8777,7 @@ function openCompanyModal(idx){
     if(obj.is자사){var _bjwV=readBjwPanel();if(_bjwV)obj.변전전기원=_bjwV;var _bjcV=readBjcPanel();if(_bjcV)obj.변전케이블접속=_bjcV;var _bjsV=readBjs();if(_bjsV)obj.변전전문자격=_bjsV;}
     (function(){var _sj=document.getElementById('m-송전자격');if(_sj)obj.송전자격=_sj.value||'';})(); // 2026-12-03 한전(송전) 가공송전자격 A~D
     if(!obj.업체명){toast('업체명을 입력하세요','bad');return;}
-    perfRankOnCompanySaved(isNew?null:(state.db[idx]&&state.db[idx].업체명),obj.업체명,!!obj.is실적); // 2026-12-17 실적사 우선순위
+    perfTierOnCompanySaved(isNew?null:(state.db[idx]&&state.db[idx].업체명),obj.업체명,obj.is실적?readPerfTier('m'):null); // 2026-12-29 실적사 군
     if(isNew)state.db.push(stampNewCompanyDefaults(obj));
     else state.db[idx]=Object.assign({},state.db[idx],obj);
     save();
@@ -8849,19 +8855,7 @@ function showCertImageModal(preloaded){
       '<label>지역</label>'+regionSelectHTML('m-c-지역',p.지역||'')+
       '<label>메모</label><input id="m-c-참고" value="'+esc(p.참고||'')+'" placeholder="메모">'+
       '<label>분류</label>'+
-      '<div style="display:flex;gap:16px;align-items:center;padding:4px 0">'+
-        '<label style="display:flex;align-items:center;gap:5px;cursor:pointer" title="1회성 업체. 마지막 조합구성 후 90일간 사용이 없으면 삭제/유지 확인 알림이 뜹니다">'+
-          '<input type="checkbox" id="m-c-is임시" '+(p.is임시?'checked':'')+'>'+
-          '<span class="badge type-임시">1회성(임시)</span></label>'+
-        '<label style="display:flex;align-items:center;gap:5px;cursor:pointer">'+
-          '<input type="checkbox" id="m-c-is실적" '+(p.is실적?'checked':'')+'>'+
-          '<span class="badge type-실적">실적업체</span></label>'+
-        '<button type="button" class="btn btn-sm btn-ghost" data-perf-rank-for="m-c" style="padding:1px 7px;font-size:11px" title="실적사 우선순위 보기/수정">순위</button>'+
-        mustRegionHTML('m-c',p)+
-        '<label style="display:flex;align-items:center;gap:5px;cursor:pointer">'+
-          '<input type="checkbox" id="m-c-is자사" '+(p.is자사?'checked':'')+'>'+
-          '<span class="badge type-자사">자사</span></label>'+
-      '</div>'+
+      companyKindHTML('m-c',p)+
       '<label style="color:#0369a1;font-weight:700">그룹</label>'+
       '<div id="m-c-group-area" style="padding:4px 0;position:relative">'+renderGroupPickerHTML('m-c',p.groups)+'</div>'+
       '</div>'+
@@ -8949,10 +8943,7 @@ function showCertImageModal(preloaded){
     _acCompany=c;
     _fillCertGjFields(c); // 2026-11-11: 공종(전기/통신/소방)별 시평·실적·등록일·만점을 불러옴(예전엔 항상 전기 값을 채워 소방/통신 저장 시 전기 값이 들어감)
     var _mml=$('#m-c-개별최대지분율');if(_mml)_mml.value=c.개별최대지분율!=null?c.개별최대지분율:'';
-    if($('#m-c-is실적'))$('#m-c-is실적').checked=!!c.is실적;
-    setMustRegionValues('m-c',c);
-    if($('#m-c-is자사'))$('#m-c-is자사').checked=!!c.is자사;
-    if($('#m-c-is임시'))$('#m-c-is임시').checked=!!c.is임시;
+    setMustRegionValues('m-c',c);setCompanyKind('m-c',c);
     setGroupPickerValues('m-c',c.groups);
     _acFilled=true;
     toast(c.업체명+' 불러옴','ok');
@@ -9020,7 +9011,7 @@ function showCertImageModal(preloaded){
       });
       if(_ch)newData.수정일시=new Date().toISOString();
     }
-    if('is실적' in newData)perfRankOnCompanySaved(existIdx>=0?state.db[existIdx].업체명:null,newData.업체명,!!newData.is실적); // 2026-12-17 실적사 우선순위
+    if('is실적' in newData)perfTierOnCompanySaved(existIdx>=0?state.db[existIdx].업체명:null,newData.업체명,newData.is실적?readPerfTier('m-c'):null); // 2026-12-29 실적사 군
     if(existIdx>=0){Object.assign(state.db[existIdx],newData);}
     else{state.db.push(stampNewCompanyDefaults(Object.assign({신인도:0,일자리가점:0,감점:0,신용평가:'',안전보건시스템:'',is실적:false,is자사:false,개별최대지분율:null,대표자:'',공사업종:'',약어:'',groups:[]},newData)));}
     save();refreshDB();refreshBidStats();refreshCombos();
@@ -10676,6 +10667,7 @@ function importXlsx(file,mode){
           }else{state.db.push(stampNewCompanyDefaults(rr));map.set(rr.업체명,rr);}
         }
       }
+      normalizeCompanyKinds(state.db);
       save();refreshDB();toast('임포트 완료: '+rows.length+'개 업체','ok');
     }catch(err){console.error(err);toast('임포트 실패: '+err.message,'bad');}
   };
@@ -11128,148 +11120,112 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
 // 규칙(사용자 확정 2026-12-17):
 //  · 지역사: 지역의무지분을 한 업체로 채울 수 있는 지역업체(a영역 + 감점 업체) 전부를 후보로, 조합 가능한 최대 개수로 구성
 //  · 지역사 지분: 약정지분율 → 없으면 기본지분율(65) → 시평 최대지분율 이하, 5% 단위(49·51 예외). 적격 미달이면 지역의무지분까지 5%씩 낮춤
-//  · 상대: 그 지역사의 우선협정업체(적격 통과 시 최우선) → 자사 → 실적사 우선순위(업체등록 '실적업체' 순위)
-//  · 짝짓기: 적격 조합 수 최대 > 우선협정 > 자사 지분 합 최대 > 실적사 순위 > 적격 여유(실적·시평)·보완(신인도 감점·신용평가 대체) 적음 > 지역사 순서
+//  · 상대: 그 지역사의 우선협정업체(적격 통과 시 최우선) → 자사 → 실적사(a군 → b군 → c군, 군 안 순위 없음)
+//  · 짝짓기: 적격 조합 수 최대 > 우선협정 > 자사 지분 합 최대 > 실적사 군 > 적격 여유(실적·시평)·보완(신인도 감점·신용평가 대체) 적음 > 지역사 순서
 //  · 한 업체는 한 조합에만(공동도급 중복 참여 불가)
-var BIDDAI_PR_NEW='\u0000신규업체';
 function biddaiComposeOn(){return !!(state.settings&&state.settings.biddaiCompose);}
-// ── 실적사 우선순위 ──
-function perfRankStored(){var a=state.settings&&state.settings.실적순위;return Array.isArray(a)?a:[];}
-// 2026-12-29(사용자 요청): 실적사를 a군(가장 자주 구성) → b군 → c군으로 나누고, 순위는 군 안에서 매긴다.
-// 전체 순서 = 군 → 군 안 순위. 지정하지 않은 업체는 c군이라, 군을 나누기 전에는 종전 순서와 같다.
+// ── 실적사 a·b·c군 (2026-12-29 사용자 확정) ──
+// a군(가장 자주 구성) → b군 → c군. 같은 군 안에는 순위가 없고, 자동구성에서는 적격 여유가 크고 보완이 적은 쪽을 고른다.
+// 지정하지 않은 업체는 c군. 예전 순위(settings.실적순위)는 더 이상 쓰지 않는다(되돌릴 때를 위해 저장값만 보존).
 var PERF_TIERS=['a','b','c'];
 function perfTierMap(){var m=state.settings&&state.settings.실적군;return (m&&typeof m==='object')?m:{};}
 function perfTierNorm(t){return PERF_TIERS.indexOf(t)>=0?t:'c';}
 function perfTierOf(name){return perfTierNorm(perfTierMap()[name]);}
+function perfTierIdx(name){return PERF_TIERS.indexOf(perfTierOf(name));}
+function perfTierCmp(a,b){return perfTierIdx(a.업체명)-perfTierIdx(b.업체명);}
 function perfTierUsed(){return state.db.some(function(c){return c.is실적&&perfTierOf(c.업체명)!=='c';});} // a·b군이 하나라도 있으면 군 표시
-function perfTierSort(names,tierOf){return names.map(function(n,i){return{n:n,i:i,t:PERF_TIERS.indexOf(tierOf(n))};}).sort(function(x,y){return x.t-y.t||x.i-y.i;}).map(function(o){return o.n;});}
-function perfRankList(){
-  var perf=state.db.filter(function(c){return c.is실적;}).map(function(c){return c.업체명;});
-  var set=new Set(perf),out=[];
-  perfRankStored().forEach(function(n){if(set.has(n)&&out.indexOf(n)<0)out.push(n);});
-  perf.forEach(function(n){if(out.indexOf(n)<0)out.push(n);}); // 순위 미지정 실적업체는 맨 뒤
-  return perfTierSort(out,perfTierOf);
-}
-function perfRankOf(name){var l=perfRankList(),i=l.indexOf(name);return i<0?l.length:i;}
-// 화면 표시: 군을 나눴으면 'a군 2순위', 아니면 종전처럼 'N순위'
-function perfRankLabel(name){
-  if(!perfTierUsed())return (perfRankOf(name)+1)+'순위';
-  var t=perfTierOf(name);
-  return t+'군 '+(perfRankList().filter(function(n){return perfTierOf(n)===t;}).indexOf(name)+1)+'순위';
-}
-// 업체 저장 시: 신규 자리표시 → 실제 업체명, 업체명 변경 반영, 실적업체인데 목록에 없으면 맨 뒤 추가
-function perfRankOnCompanySaved(oldName,newName,isPerf){
+function perfTierLabel(name){return '실적사'+(perfTierUsed()?' '+perfTierOf(name)+'군':'');}
+// 업체 저장 시: 업체명 변경 반영 + 업체등록 화면에서 고른 군 저장(tier=null이면 군은 그대로)
+function perfTierOnCompanySaved(oldName,newName,tier){
   if(!newName)return;
-  var a=perfRankStored().slice(),m=Object.assign({},perfTierMap());
-  [BIDDAI_PR_NEW,oldName].forEach(function(k){if(k&&k!==newName&&m[k]){m[newName]=m[k];delete m[k];}});
-  a=a.map(function(n){return (n===BIDDAI_PR_NEW||(oldName&&n===oldName))?newName:n;});
-  a=a.filter(function(n,i){return a.indexOf(n)===i;});
-  if(isPerf&&a.indexOf(newName)<0)a.push(newName);
-  state.settings.실적순위=a;state.settings.실적군=m;
+  var m=Object.assign({},perfTierMap());
+  if(oldName&&oldName!==newName&&m[oldName]){m[newName]=m[oldName];delete m[oldName];}
+  if(tier)m[newName]=perfTierNorm(tier);
+  state.settings.실적군=m;
 }
-function openPerfRankModal(opts){
+// 실적사 전체를 군별로 나누는 창
+function openPerfTierModal(opts){
   opts=opts||{};
-  var list=perfRankList();
-  var addName=opts.addName||'';
-  var _addWasIn=!!(addName&&list.indexOf(addName)>=0);
-  if(addName&&!_addWasIn)list.push(addName);
-  var tier={};list.forEach(function(n){tier[n]=perfTierOf(n);});
-  function inTier(t){return list.filter(function(n){return tier[n]===t;});}
-  function regroup(){list=perfTierSort(list,function(n){return tier[n];});}
+  var mark=opts.mark||'',tier={};
+  var list=state.db.filter(function(c){return c.is실적;}).map(function(c){return c.업체명;}).sort(function(a,b){return cleanCompanyNameForSort(a).localeCompare(cleanCompanyNameForSort(b),'ko',{numeric:true});});
+  list.forEach(function(n){tier[n]=perfTierOf(n);});
   var ov=document.createElement('div');ov.className='modal-back';ov.style.zIndex='200';
-  // 2026-12-17: ▲▼ 대신 ① 드래그로 옮기기 ② 순위 번호 직접 입력
-  var dragFrom=-1;
-  // from번째 업체를 t군의 pos번째(0부터)로. pos 생략 시 그 군의 맨 뒤
-  function moveTier(from,t,pos){
-    if(from<0||from>=list.length)return -1;
-    var n=list.splice(from,1)[0];tier[n]=t;
-    var peers=inTier(t);pos=pos==null?peers.length:Math.max(0,Math.min(peers.length,pos));
-    if(pos<peers.length)list.splice(list.indexOf(peers[pos]),0,n);else list.push(n);
-    regroup();return list.indexOf(n);
-  }
-  var TIER_DESC={a:'가장 자주 구성하는 업체',b:'그다음',c:'그 외 (지정하지 않은 업체)'},TIER_BG={a:'#dcfce7',b:'#dbeafe',c:'#f1f5f9'};
+  var dragN=null,DESC={a:'가장 자주 구성하는 업체',b:'그다음',c:'그 외 (지정하지 않은 업체)'},BG={a:'#dcfce7',b:'#dbeafe',c:'#f1f5f9'};
   function rowsHtml(){
     return PERF_TIERS.map(function(t){
-      var names=inTier(t);
-      return '<tr data-pr-head="'+t+'"><td colspan="4" style="padding:5px 8px;text-align:left;background:'+TIER_BG[t]+';font-weight:700;font-size:12px">'+t+'군 <span style="font-weight:400;color:#64748b">'+TIER_DESC[t]+' · '+names.length+'개</span></td></tr>'+
-      (names.map(function(n,k){
-        var i=list.indexOf(n),isNew=(n===addName),wasIn=isNew&&_addWasIn;
-        var label=n===BIDDAI_PR_NEW?'(이 업체 — 저장 시 업체명으로)':n;
-        return '<tr draggable="true" data-pr-row="'+i+'" style="cursor:grab;'+(isNew?'background:#fef9c3':'')+'">'+
-          '<td style="padding:3px 6px;color:#94a3b8;width:18px;user-select:none" title="끌어서 옮기기">☰</td>'+
-          '<td style="padding:2px 6px;width:56px"><input type="number" min="1" max="'+names.length+'" value="'+(k+1)+'" data-pr-num="'+i+'" style="width:48px;text-align:right;padding:1px 4px;font-size:12px;border:1px solid var(--border);border-radius:4px" title="'+t+'군 안의 순위 번호를 입력하고 Enter"></td>'+
-          '<td style="padding:3px 8px;text-align:left;font-weight:'+(isNew?'700':'500')+'">'+esc(label)+(isNew?' <span style="font-size:10px;color:#b45309">'+(wasIn?'이 업체':'추가')+'</span>':'')+'</td>'+
+      var names=list.filter(function(n){return tier[n]===t;});
+      return '<tr data-pt-drop="'+t+'"><td colspan="3" style="padding:5px 8px;text-align:left;background:'+BG[t]+';font-weight:700;font-size:12px">'+t+'군 <span style="font-weight:400;color:#64748b">'+DESC[t]+' · '+names.length+'개</span></td></tr>'+
+      (names.map(function(n){
+        return '<tr draggable="true" data-pt-row="'+list.indexOf(n)+'" data-pt-drop="'+t+'" style="cursor:grab;'+(n===mark?'background:#fef9c3':'')+'">'+
+          '<td style="padding:3px 6px;color:#94a3b8;width:18px;user-select:none" title="끌어서 다른 군으로 옮기기">☰</td>'+
+          '<td style="padding:3px 8px;text-align:left;font-weight:'+(n===mark?'700':'500')+'">'+esc(n)+(n===mark?' <span style="font-size:10px;color:#b45309">이 업체</span>':'')+'</td>'+
           '<td style="padding:2px 6px;width:104px;text-align:right;white-space:nowrap">'+PERF_TIERS.map(function(x){var on=x===t;
-            return '<button type="button" data-pr-tier="'+x+'" data-pr-i="'+i+'" title="'+x+'군으로 이동" style="width:28px;padding:1px 0;margin-left:2px;font-size:12px;border-radius:4px;cursor:pointer;border:1px solid '+(on?'#2563eb':'var(--border)')+';background:'+(on?'#2563eb':'#fff')+';color:'+(on?'#fff':'#475569')+';font-weight:'+(on?'700':'400')+'">'+x+'</button>';}).join('')+'</td></tr>';
-      }).join('')||'<tr data-pr-head="'+t+'"><td colspan="4" style="padding:6px 8px;text-align:left;color:#9ca3af;font-size:12px">'+(list.length?'업체 없음 — 끌어다 놓거나 '+t+' 버튼을 누르세요':'실적업체가 없습니다')+'</td></tr>');
+            return '<button type="button" data-pt-tier="'+x+'" data-pt-i="'+list.indexOf(n)+'" title="'+x+'군으로 이동" style="width:28px;padding:1px 0;margin-left:2px;font-size:12px;border-radius:4px;cursor:pointer;border:1px solid '+(on?'#2563eb':'var(--border)')+';background:'+(on?'#2563eb':'#fff')+';color:'+(on?'#fff':'#475569')+';font-weight:'+(on?'700':'400')+'">'+x+'</button>';}).join('')+'</td></tr>';
+      }).join('')||'<tr data-pt-drop="'+t+'"><td colspan="3" style="padding:6px 8px;text-align:left;color:#9ca3af;font-size:12px">'+(list.length?'업체 없음 — 끌어다 놓거나 '+t+' 버튼을 누르세요':'실적사로 분류된 업체가 없습니다')+'</td></tr>');
     }).join('');
   }
-  function render(focusIdx){
-    var sc=ov.querySelector('[data-pr-scroll]'),top=sc?sc.scrollTop:0;
-    // 2026-12-17 버그수정: 다시 그리기 전에 기존 번호칸 핸들러 해제 — 포커스된 칸이 innerHTML 교체로 제거될 때
-    // blur→change(apply)가 다시 불려 innerHTML을 중첩 교체하면 NotFoundError 발생
-    ov.querySelectorAll('[data-pr-num]').forEach(function(o){o.onchange=null;o.onkeydown=null;o.onblur=null;});
+  function render(){
+    var sc=ov.querySelector('[data-pt-scroll]'),top=sc?sc.scrollTop:0;
     ov.innerHTML='<div class="modal" style="min-width:380px;max-width:560px;max-height:86vh;display:flex;flex-direction:column">'+
-      '<h3 style="margin-top:0">📊 실적사 우선순위</h3>'+
-      '<p style="font-size:12px;color:var(--muted);margin:0 0 8px">자동구성·BiddAI에서 자사 다음으로 <b>a군 → b군 → c군</b>, 군 안에서는 순위 순서대로 실적사를 붙입니다. <b>a·b·c 버튼</b>으로 군을 정하고, 줄을 <b>끌어서 옮기거나</b> 번호 칸에 <b>군 안의 순위를 입력하고 Enter</b>를 누르세요.</p>'+
-      '<div data-pr-scroll style="overflow:auto;flex:1;border:1px solid var(--border);border-radius:6px"><table style="width:100%;border-collapse:collapse;font-size:13px"><tbody>'+rowsHtml()+'</tbody></table></div>'+
-      '<div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px"><button type="button" class="btn btn-ghost" data-pr-cancel>취소</button><button type="button" class="btn" data-pr-save style="background:#2563eb">순위 저장</button></div></div>';
-    var sc2=ov.querySelector('[data-pr-scroll]');if(sc2)sc2.scrollTop=top;
-    ov.querySelectorAll('[data-pr-num]').forEach(function(inp){
-      var _done=false;var apply=function(){if(_done)return;var i=Number(inp.dataset.prNum),v=parseInt(inp.value,10);var t=tier[list[i]],k=inTier(t).indexOf(list[i]);if(!(v>=1)){inp.value=k+1;return;}if(v-1!==k){_done=true;render(moveTier(i,t,v-1));}};
-      inp.onkeydown=function(e){if(e.key==='Enter'){e.preventDefault();apply();}};
-      inp.onchange=apply;
-      inp.onmousedown=function(e){e.stopPropagation();};
+      '<h3 style="margin-top:0">📊 실적사 군 설정</h3>'+
+      '<p style="font-size:12px;color:var(--muted);margin:0 0 8px">자동구성·BiddAI에서 자사 다음으로 <b>a군 → b군 → c군</b> 순서로 실적사를 붙입니다. 같은 군 안에는 순위가 없습니다. <b>a·b·c 버튼</b>을 누르거나 줄을 <b>끌어서</b> 군을 옮기세요.</p>'+
+      '<div data-pt-scroll style="overflow:auto;flex:1;border:1px solid var(--border);border-radius:6px"><table style="width:100%;border-collapse:collapse;font-size:13px"><tbody>'+rowsHtml()+'</tbody></table></div>'+
+      '<div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px"><button type="button" class="btn btn-ghost" data-pt-cancel>취소</button><button type="button" class="btn" data-pt-save style="background:#2563eb">저장</button></div></div>';
+    var sc2=ov.querySelector('[data-pt-scroll]');if(sc2)sc2.scrollTop=top;
+    ov.querySelectorAll('[data-pt-tier]').forEach(function(b){b.onclick=function(){tier[list[Number(b.dataset.ptI)]]=b.dataset.ptTier;render();};});
+    ov.querySelectorAll('[data-pt-row]').forEach(function(tr){
+      tr.ondragstart=function(e){dragN=list[Number(tr.dataset.ptRow)];tr.style.opacity='.4';try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',dragN);}catch(_){}};
+      tr.ondragend=function(){tr.style.opacity='';dragN=null;};
     });
-    ov.querySelectorAll('[data-pr-row]').forEach(function(tr){
-      var i=Number(tr.dataset.prRow);
-      tr.ondragstart=function(e){dragFrom=i;tr.style.opacity='.4';try{e.dataTransfer.effectAllowed='move';e.dataTransfer.setData('text/plain',String(i));}catch(_){}};
-      tr.ondragend=function(){tr.style.opacity='';};
-      tr.ondragover=function(e){e.preventDefault();var r=tr.getBoundingClientRect(),below=(e.clientY-r.top)>r.height/2;tr.style.boxShadow=below?'inset 0 -2px 0 #2563eb':'inset 0 2px 0 #2563eb';};
+    ov.querySelectorAll('[data-pt-drop]').forEach(function(tr){
+      tr.ondragover=function(e){e.preventDefault();tr.style.boxShadow='inset 0 0 0 2px #2563eb';};
       tr.ondragleave=function(){tr.style.boxShadow='';};
-      tr.ondrop=function(e){e.preventDefault();tr.style.boxShadow='';var r=tr.getBoundingClientRect(),below=(e.clientY-r.top)>r.height/2;
-        if(dragFrom<0||dragFrom===i)return;
-        var n=list[i],t=tier[n],k=inTier(t).filter(function(x){return x!==list[dragFrom];}).indexOf(n);
-        var f=moveTier(dragFrom,t,k+(below?1:0));dragFrom=-1;render(f);};
+      tr.ondrop=function(e){e.preventDefault();tr.style.boxShadow='';if(!dragN)return;tier[dragN]=tr.dataset.ptDrop;dragN=null;render();};
     });
-    ov.querySelectorAll('[data-pr-head]').forEach(function(tr){ // 군 제목줄·빈 군에 놓으면 그 군의 맨 앞
-      tr.ondragover=function(e){e.preventDefault();tr.style.boxShadow='inset 0 -2px 0 #2563eb';};
-      tr.ondragleave=function(){tr.style.boxShadow='';};
-      tr.ondrop=function(e){e.preventDefault();tr.style.boxShadow='';if(dragFrom<0)return;var f=moveTier(dragFrom,tr.dataset.prHead,0);dragFrom=-1;render(f);};
-    });
-    ov.querySelectorAll('[data-pr-tier]').forEach(function(b){
-      b.onclick=function(){var i=Number(b.dataset.prI);if(tier[list[i]]===b.dataset.prTier)return;moveTier(i,b.dataset.prTier);render();}; // 여러 업체를 이어서 누르기 쉽게 스크롤은 그대로 둔다
-    });
-    if(focusIdx!=null){var f=ov.querySelector('[data-pr-num="'+focusIdx+'"]');if(f){f.closest('tr').style.outline='2px solid #22c55e';try{f.closest('tr').scrollIntoView({block:'nearest'});}catch(_){}}}
-    ov.querySelector('[data-pr-cancel]').onclick=function(){close();};
-    ov.querySelector('[data-pr-save]').onclick=function(){
-      // 목록에 안 보이는(현재 실적업체가 아닌) 기존 저장 이름은 뒤에 보존 — 다시 실적업체가 되면 그 자리로
-      var keep=perfRankStored().filter(function(n){return list.indexOf(n)<0&&n!==BIDDAI_PR_NEW;});
-      state.settings.실적순위=list.concat(keep);
-      state.settings.실적군=Object.assign({},perfTierMap(),tier);save();close();toast('실적사 우선순위 저장','ok');
+    ov.querySelector('[data-pt-cancel]').onclick=close;
+    ov.querySelector('[data-pt-save]').onclick=function(){
+      state.settings.실적군=Object.assign({},perfTierMap(),tier);save();close();toast('실적사 군 저장','ok');
       if(opts.onSave)opts.onSave();
     };
   }
   function close(){if(ov.parentNode)ov.parentNode.removeChild(ov);}
-  document.body.appendChild(ov);render(addName?list.indexOf(addName):null); // 이 업체 줄을 초록 테두리로 표시
+  document.body.appendChild(ov);render();
 }
+// ── 업체 분류 라디오: 자사 / 실적사 / 1회성 / 일반(신규 기본값) ──
+function companyKindOf(c){return !c?'일반':c.is자사?'자사':c.is실적?'실적':c.is임시?'임시':'일반';}
+function companyKindHTML(pre,c){
+  var k=companyKindOf(c),t=perfTierOf((c&&c.업체명)||''),on=k==='실적';
+  function rd(v,label,tip){return '<label style="display:flex;align-items:center;gap:5px;cursor:pointer;margin:0"'+(tip?' title="'+tip+'"':'')+'>'+
+    '<input type="radio" name="'+pre+'-kind" id="'+pre+'-is'+v+'" value="'+v+'"'+(k===v?' checked':'')+' style="width:auto;margin:0"><span class="badge type-'+v+'">'+label+'</span></label>';}
+  return '<div data-kind-box="'+pre+'" style="display:flex;gap:8px 16px;align-items:center;flex-wrap:wrap;padding:4px 0">'+
+    rd('자사','자사')+
+    '<span style="display:flex;gap:8px;align-items:center">'+rd('실적','실적사')+
+      '<select id="'+pre+'-실적군" title="a군: 가장 자주 구성 · b군: 그다음 · c군: 그 외" style="width:auto;font-size:12px;padding:2px 4px;'+(on?'':'opacity:.45')+'"'+(on?'':' disabled')+'>'+PERF_TIERS.map(function(x){return '<option value="'+x+'"'+(x===t?' selected':'')+'>'+x+'군</option>';}).join('')+'</select>'+
+      '<button type="button" class="btn btn-sm btn-ghost" data-perf-tier-for="'+pre+'" style="padding:1px 7px;font-size:11px" title="실적사 전체를 군별로 보기/수정">군 전체</button>'+
+      mustRegionHTML(pre,c)+'</span>'+
+    rd('임시','1회성','1회성 업체. 마지막 조합구성 후 90일간 사용이 없으면 삭제/유지 확인 알림이 뜹니다')+
+    rd('일반','일반')+'</div>';
+}
+function syncCompanyKind(pre){
+  var on=!!(document.getElementById(pre+'-is실적')||{}).checked;
+  var sel=document.getElementById(pre+'-실적군');if(sel){sel.disabled=!on;sel.style.opacity=on?'':'.45';}
+  var mr=document.getElementById(pre+'-필수지역');if(mr)setMustRegionEnabled(mr,on);
+}
+function setCompanyKind(pre,c){
+  var el=document.getElementById(pre+'-is'+companyKindOf(c));if(el)el.checked=true;
+  var sel=document.getElementById(pre+'-실적군');if(sel)sel.value=perfTierOf((c&&c.업체명)||'');
+  syncCompanyKind(pre);
+}
+function readPerfTier(pre){var sel=document.getElementById(pre+'-실적군');return sel?sel.value:null;}
+document.addEventListener('change',function(ev){var t=ev.target;if(t&&(t.name==='m-kind'||t.name==='m-c-kind'))syncCompanyKind(t.name.replace(/-kind$/,''));});
+document.addEventListener('click',function(ev){
+  var b=ev.target&&ev.target.closest&&ev.target.closest('[data-perf-tier-for]');if(!b)return;
+  ev.preventDefault();
+  var pre=b.dataset.perfTierFor,nmEl=document.getElementById(pre+'-업체명'),nm=nmEl?nmEl.value.trim():'';
+  openPerfTierModal({mark:nm,onSave:function(){var sel=document.getElementById(pre+'-실적군');if(sel&&perfTierMap()[nm])sel.value=perfTierOf(nm);}});
+});
 // 실적업체가 아니면 필수 협정지역 메뉴는 열리지 않는다
 document.addEventListener('toggle',function(ev){var d=ev.target;if(d&&d.classList&&d.classList.contains('must-region')&&d.open){var sm=d.querySelector('summary');if(sm&&sm.getAttribute('aria-disabled')==='true')d.open=false;}},true);
-// 업체등록/확인서 모달의 '실적업체' 체크 → 순위 팝업
-document.addEventListener('change',function(ev){
-  var t=ev.target;if(!t||!t.id||(t.id!=='m-is실적'&&t.id!=='m-c-is실적')||!t.checked)return;
-  var nmEl=document.getElementById(t.id==='m-is실적'?'m-업체명':'m-c-업체명');
-  var nm=nmEl?nmEl.value.trim():'';
-  openPerfRankModal({addName:nm||BIDDAI_PR_NEW}); // 2026-12-17: 기존 실적업체도 항상 표시(목록에 있으면 그 자리 강조)
-});
-// 업체등록/확인서 모달의 [순위] 버튼
-document.addEventListener('click',function(ev){
-  var b=ev.target&&ev.target.closest&&ev.target.closest('[data-perf-rank-for]');if(!b)return;
-  ev.preventDefault();
-  var pre=b.dataset.perfRankFor,cb=document.getElementById(pre+'-is실적'),nmEl=document.getElementById(pre+'-업체명');
-  var nm=nmEl?nmEl.value.trim():'';
-  openPerfRankModal((cb&&cb.checked)?{addName:nm||BIDDAI_PR_NEW}:{});
-});
 // ── 실적사 필수 협정지역 (2026-12-29 사용자 요청) ──
 // 업체DB 필수협정지역=['대전',…]. 공고 지역제한에 그 지역이 있으면 조합에 들어가야 하는 업체로 보고, 빠진 업체 수를 조합 제목줄에 표시한다.
 // 자동구성·BiddAI의 우선순위에는 영향을 주지 않는다(사용자 정정 2026-12-29 18:15).
@@ -11314,7 +11270,7 @@ function mustRegionHTML(pre,c){
   var cur=mustRegionsOf(c),list=getRegionMasterList().map(function(x){return NFC(String(x));}).filter(function(x){return x&&x!=='전국';});
   cur.forEach(function(x){if(list.indexOf(x)<0)list.push(x);});
   var on=!!(c&&c.is실적);
-  return '<details id="'+pre+'-필수지역" class="must-region" style="position:relative;font-size:12px;'+(on?'':'opacity:.45;pointer-events:none')+'" title="선택한 지역의 공고에서 이 업체가 아직 구성되지 않았으면 조합 제목줄에 남은 필수업체로 표시합니다(실적업체 체크 시 적용)">'+
+  return '<details id="'+pre+'-필수지역" class="must-region" style="position:relative;font-size:12px;'+(on?'':'opacity:.45;pointer-events:none')+'" title="선택한 지역의 공고에서 이 업체가 아직 구성되지 않았으면 조합 제목줄에 남은 필수업체로 표시합니다(분류가 실적사일 때 적용)">'+
     '<summary'+(on?'':' tabindex="-1" aria-disabled="true"')+' style="cursor:pointer;list-style:none;border:1px solid var(--border);border-radius:5px;padding:3px 8px;background:#fff;white-space:nowrap;max-width:230px;overflow:hidden;text-overflow:ellipsis"><span data-mr-label>'+esc(mustRegionLabel(cur))+'</span> ▾</summary>'+
     '<div style="position:absolute;z-index:60;top:calc(100% + 2px);left:0;background:#fff;border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:6px;width:250px;max-height:230px;overflow:auto;display:grid;grid-template-columns:repeat(3,1fr);gap:2px 6px">'+
     list.map(function(x){return '<label style="display:flex;align-items:center;gap:3px;cursor:pointer;margin:0;font-weight:400;font-size:12px;white-space:nowrap;text-align:left"><input type="checkbox" data-mr="'+esc(x)+'"'+(cur.indexOf(x)>=0?' checked':'')+(on?'':' disabled')+' style="width:auto;margin:0">'+esc(x)+'</label>';}).join('')+
@@ -11337,7 +11293,6 @@ function setMustRegionValues(pre,c){
 document.addEventListener('change',function(ev){
   var t=ev.target;if(!t)return;
   if(t.dataset&&t.dataset.mr!=null&&t.closest){var d=t.closest('.must-region');if(d)d.querySelector('[data-mr-label]').textContent=mustRegionLabel(readMustRegionValues(d.id.replace(/-필수지역$/,'')));return;}
-  if(t.id==='m-is실적'||t.id==='m-c-is실적'){var e=document.getElementById(t.id.replace('is실적','필수지역'));if(e)setMustRegionEnabled(e,t.checked);}
 });
 document.addEventListener('click',function(ev){document.querySelectorAll('details.must-region[open]').forEach(function(d){if(!d.contains(ev.target))d.open=false;});});
 // ── 자동구성 엔진 ──
@@ -11474,22 +11429,21 @@ function biddaiCompose(){ return withLegacyDBIfNeeded(function(){
     pMap[c.업체명]=c;P.push(c);
   }
   getDbByType('자사',calc).forEach(function(c){addP(c);});
-  var perfOrder=perfRankList();
-  getDbByType('실적',calc).slice().sort(function(a,b){return perfOrder.indexOf(a.업체명)-perfOrder.indexOf(b.업체명);}).forEach(function(c){addP(c);});
+  getDbByType('실적',calc).slice().sort(perfTierCmp).forEach(function(c){addP(c);});
   var prioOf={};RA.forEach(function(o){var nm=(o.c[jong+'_우선협정']||'').trim();if(!nm)return;var c=state.db.find(function(x){return x.업체명===nm;});if(c)addP(c);if(pMap[nm])prioOf[o.c.업체명]=nm;});
   if(P.length>60)P=P.slice(0,60);
   var nR=RA.length;
   // 가중치(자릿수 분리): 우선협정 1e10 > 자사지분 1e7 > 실적사순위 1e2 > 여유·보완·지역순서 <3
   function weight(p,ev,regionRanks,isPrio){
     var mt=_bdaiMetrics(ev.res,calc);ev.mt=mt;
-    var t3=p.is자사?0:(999-Math.min(perfRankOf(p.업체명),998));
+    var t3=p.is자사?0:(2-perfTierIdx(p.업체명));
     var rr=regionRanks.reduce(function(a,b){return a+b;},0)/regionRanks.length;
     var t4=Math.max(0,Math.min(1,mt.margin))+(1-Math.min(1,mt.ded))*0.5+(mt.cred?0:0.5)+0.9*(1-rr/(nR+1));
     return (isPrio?1e10:0)+(p.is자사?ev.ps:0)*1e7+t3*100+t4;
   }
   var usedR=new Set(),usedP=new Set(),combos=[];
   function whyOf(p,ev,isPrio,area){
-    var w=isPrio?'우선협정':(p.is자사?'자사':('실적사 '+perfRankLabel(p.업체명)));
+    var w=isPrio?'우선협정':(p.is자사?'자사':perfTierLabel(p.업체명));
     return '['+area+'] '+w;
   }
   // 단독 지역사 단계(헝가리안): 조합 수 최대 우선
@@ -11588,9 +11542,9 @@ function openBiddaiComposeModal(){
         (out.unJasa.length?'들어가지 못한 자사: '+out.unJasa.map(esc).join(', ')+'<br>':'')+
         (out.pairOff?'<span style="color:#b45309">구성업체수 2개사 공고라 지역사 2곳 합산(b·c 쌍) 조합은 만들지 않았습니다</span><br>':'')+
         '영역: a=혼자 지역의무지분 충족 · b=지역사 2곳 합산 · c=감점 업체(신인도 보완으로 적격일 때만) · 순서 a → b → c<br>'+
-        '우선순위: 적격 조합 수 → 우선협정 → 자사 지분 → 실적사 순위 → 적격 여유·보완 적음 · 지역사 지분은 약정(없으면 '+esc(String(Number(state.bid.기본지분율)||65))+'%)부터 적격까지 5%씩 낮춤</div>'+
+        '우선순위: 적격 조합 수 → 우선협정 → 자사 지분 → 실적사 군(a→b→c) → 적격 여유·보완 적음 · 지역사 지분은 약정(없으면 '+esc(String(Number(state.bid.기본지분율)||65))+'%)부터 적격까지 5%씩 낮춤</div>'+
       '<div class="row" style="justify-content:space-between;align-items:center;gap:6px;margin-top:8px;flex-wrap:wrap">'+
-        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-sm btn-ghost" data-bd-add>＋ 행 추가</button><button type="button" class="btn btn-sm btn-ghost" data-bd-rank>실적사 순위</button>'+
+        '<div style="display:flex;gap:6px;align-items:center;flex-wrap:wrap"><button type="button" class="btn btn-sm btn-ghost" data-bd-add>＋ 행 추가</button><button type="button" class="btn btn-sm btn-ghost" data-bd-rank>실적사 군 설정</button>'+
         (hasExisting?'<span style="font-size:12px;color:#374151;margin-left:6px">기존 조합: <label><input type="radio" name="bd-mode" value="append"'+(mode==='append'?' checked':'')+'> 뒤에 추가</label> <label><input type="radio" name="bd-mode" value="replace"'+(mode==='replace'?' checked':'')+'> 교체</label></span>':'')+'</div>'+
         '<div style="display:flex;gap:6px"><button type="button" class="btn btn-ghost" data-bd-close>닫기</button><button type="button" class="btn" data-bd-apply style="background:#16a34a">최종 반영</button></div></div>'+
       '</div></div>';
@@ -11608,7 +11562,7 @@ function openBiddaiComposeModal(){
     root.querySelectorAll('[data-bd-del]').forEach(function(el){el.onclick=function(){rows.splice(Number(el.dataset.bdDel),1);render();};});
     root.querySelectorAll('input[name="bd-mode"]').forEach(function(el){el.onchange=function(){mode=el.value;};});
     root.querySelector('[data-bd-add]').onclick=function(){rows.push({on:true,area:'',region:'',region2:'',rs2:0,partner:'',rs:Number(state.bid.기본지분율)||65,ps:100-(Number(state.bid.기본지분율)||65),pGrp:'실적',why:'직접 추가'});render();};
-    root.querySelector('[data-bd-rank]').onclick=function(){openPerfRankModal({onSave:function(){}});};
+    root.querySelector('[data-bd-rank]').onclick=function(){openPerfTierModal();};
     root.querySelector('[data-bd-close]').onclick=function(){root.innerHTML='';};
     root.querySelector('[data-bd-apply]').onclick=function(){
       var pick=rows.filter(function(r){return r.on&&r.region&&r.partner;});
@@ -11653,7 +11607,7 @@ function biddaiToggle(){
 //  · 지역업체만 있고 지분율이 비었으면: 지역 지분율 + 필요업체 + 지분율
 //  · 지역업체 지분율까지 있으면: 필요업체 + 나머지 지분율
 //  · 필요업체까지 있고 지분율만 비었으면: 지분율
-// 필요업체 규칙은 BiddAI 자동구성과 같다: 적격 조합 수 최대 → 우선협정 → 자사 지분 → 실적사 순위 → 적격 여유. 한 업체는 한 조합에만.
+// 필요업체 규칙은 BiddAI 자동구성과 같다: 적격 조합 수 최대 → 우선협정 → 자사 지분 → 실적사 군(a→b→c) → 적격 여유. 한 업체는 한 조합에만.
 // 지역 지분: 약정(없으면 기본지분율)·최대지분율 이하에서 5%씩 낮추며 적격이 되는 첫 값, 하한은 지역의무지분·최소지분율.
 // 건너뜀: 빈 조합, 비교, 전송됨, 강제할당, 지분 합 100%.
 function _afShare(s){return Number(s.지분율)||0;}
@@ -11771,8 +11725,7 @@ function autoFillCompose(){ return withLegacyDBIfNeeded(function(){
     t.prio.forEach(function(n){addP(state.db.find(function(x){return x.업체명===n;}));});
   });
   getDbByType('자사',base).forEach(addP);
-  var po=perfRankList();
-  getDbByType('실적',base).slice().sort(function(a,b){return po.indexOf(a.업체명)-po.indexOf(b.업체명);}).forEach(addP);
+  getDbByType('실적',base).slice().sort(perfTierCmp).forEach(addP);
   if(P.length>80)P=P.slice(0,80);
   var W=[],E=[];
   todo.forEach(function(t,i){
@@ -11781,7 +11734,7 @@ function autoFillCompose(){ return withLegacyDBIfNeeded(function(){
       var ev=autoFillEval(t.cb,t.pl,p,t.calc);E[i].push(ev);
       if(!ev.slots){t.why=t.why||ev.fail;W[i].push(null);return;}
       var mt=_bdaiMetrics(ev.res,t.calc);ev.prio=t.prio.indexOf(p.업체명)>=0;
-      W[i].push(1e12+(ev.prio?1e10:0)+(p.is자사?ev.ps:0)*1e7+(p.is자사?0:999-Math.min(perfRankOf(p.업체명),998))*100+
+      W[i].push(1e12+(ev.prio?1e10:0)+(p.is자사?ev.ps:0)*1e7+(p.is자사?0:2-perfTierIdx(p.업체명))*100+
         Math.max(0,Math.min(1,mt.margin))+(1-Math.min(1,mt.ded))*0.5+(mt.cred?0:0.5));
     });
   });
@@ -11793,7 +11746,7 @@ function autoFillCompose(){ return withLegacyDBIfNeeded(function(){
       report.push({ci:ci,type:'fail',msg:!P.length?'남은 자사·실적사 후보가 없음':any?'가능한 필요업체가 모두 다른 조합에 배정됨':'적격이 되는 필요업체 없음'+(t.why?' ('+t.why+')':'')});return;
     }
     var p=P[j],ev=E[i][j];
-    report.push({ci:ci,type:'ok',slots:ev.slots,newSi:t.pl.newSi,res:ev.res,msg:ev.prio?'우선협정':p.is자사?'자사':'실적사 '+perfRankLabel(p.업체명)});
+    report.push({ci:ci,type:'ok',slots:ev.slots,newSi:t.pl.newSi,res:ev.res,msg:ev.prio?'우선협정':p.is자사?'자사':perfTierLabel(p.업체명)});
   });
   report.sort(function(a,b){return a.ci-b.ci;});
   return{report:report};
@@ -16972,8 +16925,8 @@ function agentTabHTML(){
     '<div style="margin-top:6px"><button type="button" class="btn btn-sm" id="btn-agent-run-toggle" style="background:'+(AGENT_RT.active?'#dc2626':'#16a34a')+'">'+(AGENT_RT.active?'수집 에이전트 끄기':'수집 에이전트 켜기')+'</button></div>'+
     '<div style="'+note+'">기본값은 꺼짐입니다. 위 버튼으로 켜고 끄는 것은 이번 실행에만 적용됩니다. (상단 <b>BiddAI</b> 버튼은 2026-12-17부터 조합 자동구성 켜기/끄기입니다)</div>'+
     '<div style="'+sec+'"><div style="'+h+'">🧩 BiddAI 자동구성</div>'+
-      '<div style="font-size:12px;color:#374151">상단 BiddAI 버튼이 on이면 공고문분석 [선택 항목 반영] 직후 자동구성 제안 팝업이 뜹니다. 지역사 a(혼자 충족) → b(2곳 합산) → c(감점·신인도 보완 시), 상대 순서: 우선협정 → 자사 → 실적사 순위.</div>'+
-      '<div style="margin-top:6px"><button type="button" class="btn btn-sm" id="btn-perf-rank" style="background:#0369a1">실적사 우선순위 편집</button></div></div>'+
+      '<div style="font-size:12px;color:#374151">상단 BiddAI 버튼이 on이면 공고문분석 [선택 항목 반영] 직후 자동구성 제안 팝업이 뜹니다. 지역사 a(혼자 충족) → b(2곳 합산) → c(감점·신인도 보완 시), 상대 순서: 우선협정 → 자사 → 실적사(a군 → b군 → c군).</div>'+
+      '<div style="margin-top:6px"><button type="button" class="btn btn-sm" id="btn-perf-tier" style="background:#0369a1">실적사 군 설정</button></div></div>'+
     '<div style="margin-top:8px;font-size:12px;color:#374151;display:flex;align-items:center;gap:6px;flex-wrap:wrap">실행 위치 '+
       '<select data-agent="runAt" style="'+inp+'"><option value="browser"'+(a.runAt==='browser'?' selected':'')+'>이 앱(브라우저가 켜져 있을 때만)</option><option value="external"'+(a.runAt==='external'?' selected':'')+'>외부(GitHub Actions·NAS·PC — 앱은 결과만 표시)</option></select>'+
       ' 수집 주기 <input type="number" data-agent="intervalMin" min="10" step="10" value="'+esc(String(a.intervalMin))+'" style="width:60px;text-align:right;'+inp+'">분</div>'+
@@ -17038,7 +16991,7 @@ function bindAgentTab(mr){
   });
   var _rt=page.querySelector('#btn-agent-run-toggle');
   if(_rt)_rt.onclick=function(){agentSetActive(!AGENT_RT.active);_rt.textContent=AGENT_RT.active?'수집 에이전트 끄기':'수집 에이전트 켜기';_rt.style.background=AGENT_RT.active?'#dc2626':'#16a34a';renderAgentStatus(mr);};
-  var _pr=page.querySelector('#btn-perf-rank');if(_pr)_pr.onclick=function(){openPerfRankModal();};
+  var _pr=page.querySelector('#btn-perf-tier');if(_pr)_pr.onclick=function(){openPerfTierModal();};
   page.querySelectorAll('[data-agent-key]').forEach(function(el){
     el.addEventListener('change',function(){setAgentKey(el.getAttribute('data-agent-key'),(el.value||'').trim());if(AGENT_RT.active)agentTick();renderAgentStatus(mr);});
   });
