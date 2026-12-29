@@ -12,9 +12,10 @@ test('조달청 judge: 모두 충족 → 적격', () => {
   assert.equal(r.적격, true); assert.equal(r.적격사유, '적격');
 });
 
-test('조달청 judge: 실적 = 필요실적이면 부족(초과 요구)', () => {
+test('조달청 judge: 실적 = 필요실적이면 시공경험 만점 → 적격(2026-12-29 합산 판정)', () => {
   const { T } = loadApp();
-  assert.equal(T.조달청.judge(100, 100, 201, 200, 0, 0, noRescue).적격사유, '실적 부족');
+  assert.equal(T.조달청.judge(100, 100, 201, 200, 0, 0, noRescue).적격, true);
+  assert.match(T.조달청.judge(99, 100, 201, 200, 0, 0, noRescue).적격사유, /^실적 부족/);
 });
 
 test('조달청 judge: 시평제한 없음(null)이면 시평 통과', () => {
