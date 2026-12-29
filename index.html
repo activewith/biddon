@@ -413,6 +413,9 @@ html.view-only #db-table th:nth-child(16),html.view-only #db-table td:nth-child(
 html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(17){display:none}
 .ct-memo{display:block;box-sizing:border-box;width:100%;margin-bottom:-1.6em;padding:1px 6px;border:1px dashed #d97706;border-radius:3px;background:#fffbeb;white-space:pre-wrap;overflow-wrap:anywhere;outline:none;cursor:text}
 .ct-memo:focus{border-style:solid}
+.ct-cf{user-select:none;display:inline-block;margin-left:24px;padding:0 10px;border:1px solid #2563eb;border-radius:3px;background:#2563eb;color:#fff;font-size:11px;font-weight:600;line-height:16px;font-family:inherit;cursor:pointer}
+.ct-cf.ct-cf-done{background:#bfdbfe;border-color:#93c5fd;color:#1e40af}
+.ct-cf:disabled{background:#e5e7eb;border-color:#d1d5db;color:#9ca3af;cursor:not-allowed}
 .ct-memo.ct-memo-empty::before{content:attr(data-ph);color:#b8a27a;pointer-events:none}
 </style>
 </head>
@@ -722,6 +725,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
 
 </div><!-- /#app-shell -->
 <div id="modal-root"></div>
+<div id="modal-root-2"></div><!-- 조합결과TXT 위에 겹쳐 띄우는 확정메세지용 -->
 
 <script>
 // ████ SECTION: 상수 & 초기 데이터 구조 (아래 const/function 참고) ████
@@ -864,6 +868,7 @@ const jobAMonthTag=function(dbEntry,appliedScore,suffix){
 const NFC=function(s){return String(s||'').trim().normalize('NFC');}; // 지역 등 한글 문자열 비교 시 NFC/NFD 정규화 차이로 인한 불일치 방지
 const $=function(sel){return document.querySelector(sel);};
 const MODAL_ROOT=document.getElementById('modal-root');
+const MODAL_ROOT2=document.getElementById('modal-root-2');
 function fv(id,v){var el=$('#'+id);if(el)el.value=v!=null?String(v):'';}
 function showRegYearBadge(gradeId,val){
   var gr=$('#'+gradeId);if(!gr)return;
@@ -4579,6 +4584,18 @@ function getEligGuideUrl(적격기준){
   if(!적격기준)return'';
   var m=state.settings&&state.settings.eligGuideUrls;
   return(m&&m[적격기준])||'';
+}
+// 2026-12-29: 조합결과TXT [협정진행]이 여는 발주처 입찰페이지 주소.
+// 설정의 안내(URL)가 주소 형식이면 그것을 우선 사용, 없으면 아래 기본값. 둘 다 없으면 ''.
+var DEFAULT_BID_SITE_URLS={
+  조달청:'https://www.g2b.go.kr/',지자체:'https://www.g2b.go.kr/',농어촌공사:'https://www.g2b.go.kr/',한국농어촌공사:'https://www.g2b.go.kr/',
+  LH:'https://ebid.lh.or.kr/',도로공사:'https://ebid.ex.co.kr/',수자원공사:'https://ebid.kwater.or.kr/',철도공단:'https://ebid.kr.or.kr/',
+  한전:'https://srm.kepco.net/',국방부:'https://www.d2b.go.kr/',인천공항:'https://ebid.airport.kr/'
+};
+function getBidSiteUrl(적격기준){
+  var u=String(getEligGuideUrl(적격기준)||'').trim();
+  if(/^(https?:\/\/)?[a-z0-9-]+(\.[a-z0-9-]+)+(:\d+)?([\/?#]\S*)?$/i.test(u))return /^https?:\/\//i.test(u)?u:'https://'+u;
+  return Object.prototype.hasOwnProperty.call(DEFAULT_BID_SITE_URLS,적격기준)?DEFAULT_BID_SITE_URLS[적격기준]:'';
 }
 // 이 조합(ci)이 전체표시(state.bid.표시안내URL) 또는 개별표시(combo.표시안내URL) 중 하나라도 켜져 있으면
 // 현재 적격기준의 안내(URL)를 확정메모에 반영(40byte로 잘라서). 화면에 이미 그려진 입력칸이 있으면 그 값도 즉시 갱신.
@@ -10904,6 +10921,11 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
   var _ctGrpN={0:0,1:0};
   _rawTxt.split('\n').forEach(function(ln){var mm=/^\uE004(\d+)\uE005/.exec(ln);if(mm)_ctGrpN[state.combos[+mm[1]]&&state.combos[+mm[1]].비교?1:0]++;});
   var _ctMvHas=false;
+  // 2026-12-29: 협정진행/확정 진행상태 — 창을 새로 열면 초기화, 순서 이동 등으로 창을 다시 그릴 때(__CT_KEEP)만 유지.
+  // 순서가 바뀌어도 따라가도록 번호가 아니라 조합 객체로 기억한다.
+  var _ctAg=(window.__CT_KEEP&&window.__CT_AGREE)||{on:false,done:[]};
+  window.__CT_AGREE=_ctAg;window.__CT_KEEP=false;
+  var _ctCombos=state.combos.slice();
   var _ctHtml=_rawTxt.split('\n').map(function(ln){
     var hasMemo=ln.indexOf('\uE006')>=0;if(hasMemo)ln=ln.replace('\uE006','');
     var mvCi=null,mm=/^\uE004(\d+)\uE005/.exec(ln);
@@ -10919,6 +10941,8 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
           '<span class="ct-mv" contenteditable="false" data-ct-grip="'+mvCi+'" title="잡고 끌어서 조합 순서 이동" style="user-select:none;display:inline-block;margin-right:6px;padding:0 4px;color:#64748b;background:#f1f5f9;border:1px solid #cbd5e1;border-radius:3px;cursor:grab;font-size:11px;line-height:14px">⠿</span>'+
           h+'</span>';
       }
+      var _cfDone=_ctAg.done.indexOf(_ctCombos[mvCi])>=0;
+      h+='<button type="button" class="ct-cf'+(_cfDone?' ct-cf-done':'')+'" contenteditable="false" data-ct-cf="'+mvCi+'"'+(_ctAg.on?'':' disabled')+' title="확정메세지 열기 — [협정진행]을 누르면 활성화됩니다">확정</button>';
     }
     // 메모칸은 본문(편집 영역) 안의 독립 편집칸 — 드래그·Ctrl+A 선택에 함께 포함된다
     if(hasMemo)h+='<span class="ct-memo-wrap" contenteditable="false">\n\n<span id="m-ct-memo" class="ct-memo'+(_ctMemo?'':' ct-memo-empty')+'" contenteditable="plaintext-only" spellcheck="false" data-ph="메모 입력 (복사·저장에 함께 포함)" title="조합 메모 — 이 공고에 저장되고 복사·저장 텍스트에 포함됩니다">'+esc(_ctMemo)+'</span></span>';
@@ -10941,6 +10965,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
       ((_dupHas||_badHas)?'<div style="font-size:11px;color:#64748b;margin-top:4px">※ '+(_dupHas?'<b>굵게</b> = 다른 조합과 중복된 업체':'')+(_dupHas&&_badHas?' · ':'')+(_badHas?'<span style="color:#dc2626">적색 줄</span> = 부적격 조합':'')+' (복사/저장 텍스트에는 서식 없음)</div>':'')+
       (_ctMvHas?'<div style="font-size:11px;color:#64748b;margin-top:2px">※ 줄 앞 ⠿ 를 잡고 끌어 놓으면 조합 순서 이동(조합슬롯 순서도 함께 바뀜, 비교 조합끼리만 이동). 이동하면 창에서 직접 고친 내용은 초기화됩니다(메모칸은 유지). 복사/저장 텍스트에는 ⠿ 없음.</div>':'')+
       '<div style="display:flex;justify-content:flex-end;gap:8px;margin-top:10px">'+
+        '<button class="btn" id="m-ct-agree" style="margin-right:auto;padding:4px 14px;font-size:13px;font-weight:700" title="'+esc((b.적격기준||'')+' 입찰페이지를 새 창으로 열고 조합별 [확정] 버튼을 활성화합니다')+'">협정진행</button>'+
         '<button class="btn btn-ghost" id="m-ct-copy" style="padding:4px 12px;font-size:12px">📋 복사</button>'+
         '<button class="btn" id="m-ct-save" style="background:#059669;padding:4px 14px;font-size:13px;font-weight:700">💾 저장</button>'+
       '</div>'+
@@ -10951,7 +10976,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
   // 2026-11-27: ⠿ 손잡이를 뺀 텍스트 — 복제본에서 .ct-mv(와 빈 메모칸) 제거 후 화면 밖에 잠시 붙여 innerText(줄바꿈 반영) 추출
   function _ctClean(node){
     var cl=document.createElement('div');cl.appendChild(node);
-    Array.prototype.forEach.call(cl.querySelectorAll('.ct-mv'),function(x){x.remove();});
+    Array.prototype.forEach.call(cl.querySelectorAll('.ct-mv,.ct-cf'),function(x){x.remove();});
     Array.prototype.forEach.call(cl.querySelectorAll('.ct-memo'),function(x){
       var t=ctMemoClean(x.innerText!=null?x.innerText:x.textContent),w=x.closest('.ct-memo-wrap');
       if(!t){(w||x).remove();return;}
@@ -10992,6 +11017,34 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
     var o=_ctClean(sl.getRangeAt(0).cloneContents());
     ev.clipboardData.setData('text/plain',o.text);ev.clipboardData.setData('text/html',o.html);ev.preventDefault();
   });
+  // 확정 버튼 세로 줄맞춤(가장 긴 줄 기준, 창 폭을 넘는 줄은 제외)
+  (function(){
+    var bs=Array.prototype.slice.call(_ctBox.querySelectorAll('.ct-cf'));if(!bs.length)return;
+    var lim=_ctBox.clientWidth-bs[0].offsetWidth-12,xs=bs.map(function(x){return x.offsetLeft;}),mx=0;
+    xs.forEach(function(x){if(x<=lim&&x>mx)mx=x;});
+    bs.forEach(function(x,i){if(xs[i]<mx)x.style.marginLeft=(24+mx-xs[i])+'px';});
+  })();
+  document.getElementById('m-ct-agree').onclick=function(){
+    var url=getBidSiteUrl(b.적격기준);
+    if(url){
+      var win=window.open(url,'_blank','width='+Math.min(1400,screen.availWidth||1400)+',height='+Math.min(900,screen.availHeight||900)+',resizable=yes,scrollbars=yes');
+      if(win){try{win.opener=null;}catch(e){}}
+      else toast('팝업이 차단되었습니다. 브라우저에서 팝업을 허용한 뒤 다시 누르세요','bad');
+    }else toast((b.적격기준||'적격기준 미선택')+' — 등록된 입찰페이지 주소가 없습니다. 설정 > 공고/적격 > 적격(발주처)메모의 안내(URL)에 입력하세요','bad');
+    _ctAg.on=true;
+    Array.prototype.forEach.call(_ctBox.querySelectorAll('.ct-cf'),function(x){x.disabled=false;});
+  };
+  _ctBox.addEventListener('click',function(ev){
+    var bt=ev.target.closest('[data-ct-cf]');if(!bt||bt.disabled)return;
+    ev.preventDefault();
+    var cb=_ctCombos[Number(bt.dataset.ctCf)],ci=state.combos.indexOf(cb);
+    if(ci<0){toast('조합이 변경되었습니다. 조합결과TXT를 닫고 다시 열어주세요','bad');return;}
+    // 확정메세지는 두 번째 모달 자리에 겹쳐 띄워 이 창(직접 고친 내용·스크롤)을 그대로 유지한다
+    showConfirmPop(ci,MODAL_ROOT2,function(){
+      if(_ctAg.done.indexOf(cb)<0)_ctAg.done.push(cb);
+      bt.classList.add('ct-cf-done');
+    });
+  });
   if(window.__CT_SCROLL!=null){_ctBox.scrollTop=window.__CT_SCROLL;window.__CT_SCROLL=null;}
   _ctBox.addEventListener('mousedown',function(ev){
     var grip=ev.target.closest('[data-ct-grip]');if(!grip||ev.button!==0)return;
@@ -11017,7 +11070,7 @@ function _exportCombosTextCore(){ return withLegacyDBIfNeeded(function(){
       document.body.style.cursor='';ind.remove();srcLn.style.background='';grip.style.cursor='grab';
       if(drop&&ctDropCombo(ci,drop.before)){
         save();refreshCombos();
-        window.__CT_SCROLL=_ctBox.scrollTop;
+        window.__CT_SCROLL=_ctBox.scrollTop;window.__CT_KEEP=true;
         exportCombosText();
       }
     }
@@ -11888,7 +11941,7 @@ function exportCombosText(){
   if(ap)ap.onclick=function(){
     if(!confirm('제안 구성으로 조합을 바꿉니다(바뀌는 조합만). 계속할까요?'))return;
     res.forEach(function(o,i){if(o&&o.changed&&o.combo)state.combos[i]=JSON.parse(JSON.stringify(o.combo));});
-    save();refreshCombos();exportCombosText();toast('제안 구성 적용 완료','ok');
+    save();refreshCombos();window.__CT_KEEP=true;exportCombosText();toast('제안 구성 적용 완료','ok');
   };
 }
 
@@ -15332,10 +15385,11 @@ function getMaxShareBasisNote(result,calc){
   });
   return lines.join('\n');
 }
-function showConfirmPop(ci){
+// root: 띄울 모달 자리(기본 MODAL_ROOT), onShown: 확정메세지가 실제로 열렸을 때만 호출(경고창에서 '아니오'면 호출 안 됨)
+function showConfirmPop(ci,root,onShown){
   var reasons=getConfirmBlockReasons(ci);
-  if(!reasons){_showConfirmPopCore(ci);return;}
-  var mr=MODAL_ROOT;
+  if(!reasons){_showConfirmPopCore(ci,root,onShown);return;}
+  var mr=root||MODAL_ROOT;
   mr.innerHTML='<div class="modal-back"><div class="modal" style="min-width:380px;max-width:96vw;padding:0;overflow:hidden">'+
     '<div style="padding:12px 16px 8px;border-bottom:2px solid #dc2626;font-weight:700;font-size:15px;color:#b91c1c">⚠ 적격기준 미충족 — 조합 #'+(ci+1)+'</div>'+
     '<div style="padding:12px 16px 14px">'+
@@ -15350,10 +15404,10 @@ function showConfirmPop(ci){
     '</div>'+
   '</div></div>';
   document.getElementById('m-cfw-no').onclick=function(){mr.innerHTML='';};
-  document.getElementById('m-cfw-yes').onclick=function(){mr.innerHTML='';_showConfirmPopCore(ci);};
+  document.getElementById('m-cfw-yes').onclick=function(){mr.innerHTML='';_showConfirmPopCore(ci,root,onShown);};
   mr.querySelector('.modal-back').addEventListener('click',function(ev){if(ev.target===this)mr.innerHTML='';});
 }
-function _showConfirmPopCore(ci){ return withLegacyDBIfNeeded(function(){
+function _showConfirmPopCore(ci,root,onShown){ return withLegacyDBIfNeeded(function(){
   var combo=state.combos[ci];
   if(!combo)return;
   // 신인도/감점/신용등급 적용 결과(경영상태비율 최우선 → 부적격일 때만 신용등급 대체)를
@@ -15500,7 +15554,7 @@ function _showConfirmPopCore(ci){ return withLegacyDBIfNeeded(function(){
   if(_elig)result+='\n\n'+_elig;
   // 2026-11-24: '최대지분' 체크(전체 b.표시최대지분 또는 조합별 combo.표시최대지분) 시 메세지 맨 아래에 최대지분율 계산 근거 표기
   if(state.bid.표시최대지분||combo.표시최대지분){var _msNote=getMaxShareBasisNote(_result,_comboCalc);if(_msNote)result+='\n'+_msNote;}
-  var mr=MODAL_ROOT;
+  var mr=root||MODAL_ROOT;
   mr.innerHTML='<div class="modal-back"><div class="modal" style="min-width:420px;max-width:96vw;padding:0;overflow:hidden">'+
     '<div style="display:flex;align-items:center;justify-content:space-between;padding:12px 16px 8px;border-bottom:2px solid var(--border)">'+
       '<span style="font-weight:700;font-size:15px;color:#1e293b">📋 확정 메세지 — 조합 #'+(ci+1)+'</span>'+
@@ -15532,6 +15586,7 @@ function _showConfirmPopCore(ci){ return withLegacyDBIfNeeded(function(){
     }
   })();
   setTimeout(function(){var t=document.getElementById('m-cf-txt');if(t)t.select();},50);
+  if(onShown)onShown();
 }); }
 
 // ████ SECTION: LH 협정계산 팝업 ████
