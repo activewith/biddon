@@ -1,4 +1,4 @@
-// 2026-12-29: 실적사 필수 협정지역 — 그 지역 공고에는 조합 하나에 반드시 구성
+// 2026-12-29: 실적사 필수 협정지역 — 조합에 없는 필수업체 수 표시(자동구성 우선순위에는 영향 없음)
 const test = require('node:test');
 const assert = require('node:assert/strict');
 const { loadApp } = require('./helpers/load-app');
@@ -15,45 +15,27 @@ function setup(combos, db, bid) {
 }
 const P = (must, o) => [co({업체명:'자사1',is자사:true}), co({업체명:'실A',is실적:true}), co({업체명:'실B',is실적:true}), co(Object.assign({업체명:'실C',is실적:true,필수협정지역:must}, o))];
 const fill = () => { const o = $('#m-auto-fill'); if (o) o.remove(); ev('runAutoFill()'); return J(`state.combos.map(function(c){return c.slots.filter(function(s){return s.업체명;}).map(function(s){return s.업체명;}).join('+');})`); };
-const warn = () => ($('#must-coop-warn') || {textContent:''}).textContent;
+const badge = () => { ev('refreshCombos()'); const e = $('#must-coop-badge'); return {n: Number((e.querySelector('summary span') || {textContent:'0'}).textContent), t: e.textContent}; };
+const must3 = () => ['필1','필2','필3'].map((n) => co({업체명:n,is실적:true,필수협정지역:['충북']}));
 
-test('자동구성: 필수 지역이면 자사·a군보다 먼저 한 조합에 들어감', () => {
-  setup([[['지1']]], [rg('지1'), ...P(['대전'])]);
-  assert.deepEqual(fill(), ['지1+실C']); assert.match($('#m-auto-fill').textContent, /필수 협정지역\(대전\)/);
-  setup([[['지1']]], [rg('지1'), ...P(['부산'])]); assert.deepEqual(fill(), ['지1+자사1']); // 다른 지역 공고엔 영향 없음
-  setup([[['지1']]], [rg('지1'), ...P(['대전'], {is실적:false})]); assert.deepEqual(fill(), ['지1+자사1']); // 실적업체 해제
+test('충북 필수업체 3곳 중 2곳 구성 → 1, 목록에 빠진 업체', () => {
+  setup([[['지1',60],['필1',40,'실적']],[['지2',60],['필2',40,'실적']]], [rg('지1',{지역:'충북'}), rg('지2',{지역:'충북'}), ...must3()], {지역선택:['충북']});
+  const b = badge(); assert.equal(b.n, 1); assert.match(b.t, /필수업체 1개 남음/); assert.match(b.t, /3개 중 2개 구성/); assert.match(b.t, /필3/); assert.doesNotMatch(b.t, /필1/);
+  assert.equal($('#must-coop-badge').nextElementSibling.id, 'btn-auto-compose');
+  ev(`state.combos[1].비교=true;`); assert.equal(badge().n, 2); // 비교 조합은 구성으로 보지 않음
 });
-test('자동구성: 하나에만 들어가고 나머지 조합은 기존 우선순위', () => {
-  setup([[['지1']],[['지2']],[['지3']]], [rg('지1'), rg('지2'), rg('지3'), ...P(['충남'])]);
-  assert.deepEqual(fill().map((x) => x.split('+')[1]).sort(), ['실A','실C','자사1'].sort());
-  setup([[['지1',60],['실C',40,'실적']],[['지2']]], [rg('지1'), rg('지2'), ...P(['대전'])]); // 이미 구성돼 있으면 그대로
-  assert.deepEqual(fill(), ['지1+실C','지2+자사1']);
+test('조합이 비어 있으면 전부, 모두 구성되거나 해당 없으면 표시 안 함', () => {
+  const db = [rg('지1',{지역:'충북'}), ...must3()];
+  setup([[]], db, {지역선택:['충북']}); assert.equal(badge().n, 3);
+  setup([['필1','필2','필3'].map((n) => [n,30,'실적'])], db, {지역선택:['충북']}); assert.equal(badge().t, '');
+  setup([[]], db, {지역선택:['대전']}); assert.equal(badge().t, '');
+  setup([[]], db, {지역선택:['충북'],적격기준:'한전'}); assert.equal(badge().t, '');
+  ev(`state.bid.적격기준='조달청';state.db.forEach(function(c){c.is실적=false;});`); assert.equal(badge().t, '');
 });
-test('자동구성: 우선협정이 있는 지역사뿐이어도 필수업체 우선', () => {
-  setup([[['지1']]], [rg('지1', {전기_우선협정:'실B'}), ...P(['대전'])]); assert.deepEqual(fill(), ['지1+실C']);
-});
-test('자동구성: 넣을 수 없으면 사유 표시', () => {
-  setup([[['지1',60],['자사1',40,'실적']]], [rg('지1'), ...P(['대전'])]);
-  assert.deepEqual(fill(), ['지1+자사1']); assert.match($('#m-auto-fill').textContent, /필수 협정업체 미구성: 실C \(대전\).*새로 넣을 조합이 없음/);
-  setup([[['지1']]], [rg('지1'), ...P(['대전'], {실적5:1e6})]);
-  assert.deepEqual(fill(), ['지1+자사1']); assert.match($('#m-auto-fill').textContent, /적격이 되지 않음/);
-});
-test('BiddAI: 필수업체 포함', () => {
-  setup([], [rg('지1'), ...P(['대전'])]);
-  let b = J('biddaiCompose()'); assert.equal(b.combos.length, 1); assert.equal(b.combos[0].partner, '실C'); assert.match(b.combos[0].why, /필수 협정지역\(대전\)/); assert.deepEqual(b.unMust, []);
-  setup([], [rg('지1'), ...P(['대전'], {실적5:1e6})]);
-  b = J('biddaiCompose()'); assert.equal(b.combos[0].partner, '자사1'); assert.match(b.unMust[0], /실C \(대전\)/);
-});
-test('BiddAI: 필수업체가 지역사 자신이면 그 지역사를 우선 구성', () => {
-  setup([], [rg('지1'), rg('지2', {is실적:true,필수협정지역:['대전']}), co({업체명:'자사1',is자사:true})]);
-  const b = J('biddaiCompose()'); assert.equal(b.combos[0].region, '지2'); assert.deepEqual(b.unMust, []);
-});
-test('조합 섹션 경고: 빠지면 표시, 넣으면 사라짐, 비교 조합은 구성으로 안 봄, 한전 제외', () => {
-  setup([[['지1',60],['자사1',40,'실적']],[['지2',60],['실C',40,'실적']]], [rg('지1'), rg('지2'), ...P(['대전'])]);
-  ev('refreshCombos()'); assert.equal(warn(), '');
-  ev('state.combos[1].비교=true;refreshCombos()'); assert.match(warn(), /필수 협정업체가 조합에 없습니다: 실C \(대전\)/);
-  ev(`state.bid.적격기준='한전';refreshCombos()`); assert.equal(warn(), '');
-  setup([[]], [rg('지1'), ...P(['대전'])]); ev('refreshCombos()'); assert.equal(warn(), '');
+test('자동구성·BiddAI 순서는 필수 지정과 무관', () => {
+  setup([[['지1']]], [rg('지1'), ...P(['대전'])]); assert.deepEqual(fill(), ['지1+자사1']);
+  assert.doesNotMatch($('#m-auto-fill').textContent, /필수/); assert.equal(badge().n, 1);
+  setup([], [rg('지1'), ...P(['대전'])]); assert.equal(J('biddaiCompose()').combos[0].partner, '자사1');
 });
 test('업체등록: 실적업체 오른쪽 메뉴에서 여러 지역 선택·저장·다시 열기', () => {
   setup([[]], [rg('지1'), ...P([])]);
