@@ -383,6 +383,7 @@ html.view-only #btn-reset-bid,
 html.view-only #btn-msg-summary,
 html.view-only #btn-add-region,
 html.view-only #btn-clear-combos,
+html.view-only #btn-auto-compose,
 html.view-only #btn-export-xlsx,
 html.view-only #btn-add-combo,
 html.view-only .combo-actions-row .actions,
@@ -565,7 +566,8 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
     <div class="panel">
       <h2>2. 조합 (기본 2개 · 필요 시 추가, 슬롯은 최대 5)
         <span id="combo-summary" style="font-size:11px;color:#6b7280;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;flex:0 1 auto"></span>
-        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;margin-left:auto;color:#b45309;font-weight:700" title="체크 후 조합결과TXT를 누르면 내 구성과 자사 최적 조합 제안을 좌우로 비교합니다(우선순위·허용폭은 설정 > 조합 > 자사 최적 조합 제안)">
+        <button class="btn btn-sm" id="btn-auto-compose" style="margin-left:auto;background:#7c3aed;color:#fff;font-weight:700;white-space:nowrap;flex:0 0 auto" title="현재 조합슬롯에서 비어 있는 부분만 채웁니다. 지역업체만 있으면 지역 지분율과 필요업체·지분율을, 지역 지분율까지 있으면 나머지 필요업체·지분율을 채웁니다. 입력된 지분율과 전송·비교 조합은 바꾸지 않습니다.">자동구성</button>
+        <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer;color:#b45309;font-weight:700" title="체크 후 조합결과TXT를 누르면 내 구성과 자사 최적 조합 제안을 좌우로 비교합니다(우선순위·허용폭은 설정 > 조합 > 자사 최적 조합 제안)">
           <input type="checkbox" id="chk-자사최적제안">자사최적제안
         </label>
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 모든 조합의 확정메세지 맨 아래에 최대지분율 계산 근거(시평÷투찰예상=최대지분%)를 표기">
@@ -11542,6 +11544,197 @@ function biddaiToggle(){
   toast('BiddAI 자동구성 '+(biddaiComposeOn()?'켜짐 — 공고문분석 [선택 항목 반영] 시 자동구성 제안이 뜹니다':'꺼짐'),'ok');
 }
 
+// ████ SECTION: 조합 섹션 [자동구성] — 현재 슬롯에서 빈 부분만 채우기 (2026-12-29) ████
+// 조합마다 지금 상태를 보고 모자란 것만 채운다. 이미 입력된 업체·지분율(0 초과)은 바꾸지 않는다.
+//  · 지역업체만 있고 지분율이 비었으면: 지역 지분율 + 필요업체 + 지분율
+//  · 지역업체 지분율까지 있으면: 필요업체 + 나머지 지분율
+//  · 필요업체까지 있고 지분율만 비었으면: 지분율
+// 필요업체 규칙은 BiddAI 자동구성과 같다: 적격 조합 수 최대 → 우선협정 → 자사 지분 → 실적사 순위 → 적격 여유. 한 업체는 한 조합에만.
+// 지역 지분: 약정(없으면 기본지분율)·최대지분율 이하에서 5%씩 낮추며 적격이 되는 첫 값, 하한은 지역의무지분·최소지분율.
+// 건너뜀: 빈 조합, 비교, 전송됨, 강제할당, 지분 합 100%.
+function _afShare(s){return Number(s.지분율)||0;}
+function _afAgreed(s){var v=s.개별최대지분율;return (v!=null&&v!==''&&!isNaN(v)&&Number(v)>0)?Number(v):null;}
+function _afR(v){return Math.round(v*1e6)/1e6;}
+// 조합 하나의 상태 분석. {skip|fail:사유} 또는 채울 정보
+function autoFillPlan(cb,ci,calc){
+  var idx=[];(cb.slots||[]).forEach(function(s,i){if((s.업체명||'').trim()&&!isDamGrp(s.grp))idx.push(i);});
+  if(!idx.length)return{skip:'빈 조합',quiet:true};
+  if(cb.비교)return{skip:'비교 조합'};
+  if(cb.전송)return{skip:'전송된 조합'};
+  if(cb.강제할당)return{skip:'강제할당 조합'};
+  var sum=_afR(idx.reduce(function(a,i){return a+_afShare(cb.slots[i]);},0));
+  var free=idx.filter(function(i){return !(_afShare(cb.slots[i])>0);});
+  if(Math.abs(sum-100)<1e-6&&!free.length)return{skip:'이미 구성됨(지분 합 100%)'};
+  if(sum>=100-1e-6)return{fail:'지분 합이 이미 '+TRIMDEC(sum)+'%라 채울 지분이 없음'};
+  var isR=function(i){return cb.slots[i].grp==='지역';};
+  var freeR=free.filter(isR),freeP=free.filter(function(i){return !isR(i);}),others=idx.filter(function(i){return !isR(i);});
+  if(freeP.length>1)return{fail:'지분율이 빈 필요업체가 2곳 이상 — 지분율을 직접 입력'};
+  var need=calc.공종==='복합(전기+통신)'?'통신':calc.공종==='복합(전기+소방)'?'소방':null;
+  if(need&&!cb.slots.some(function(s){return s.grp===need&&(s.업체명||'').trim();}))return{fail:need+' 업체를 먼저 선택'};
+  var pl={ci:ci,sum:sum,idx:idx,freeR:freeR,pSi:freeP.length?freeP[0]:-1,needNew:false,
+    fixedR:_afR(idx.filter(isR).reduce(function(a,i){return a+_afShare(cb.slots[i]);},0))};
+  if(pl.pSi<0&&!(freeR.length&&others.length)){ // 필요업체를 새로 넣어야 함
+    pl.needNew=true;
+    pl.newSi=cb.slots.findIndex(function(s){return !(s.업체명||'').trim()&&!isDamGrp(s.grp);});
+    if(pl.newSi<0){
+      var n=Math.max(1,Math.min(MAX_SLOTS,Number(state.bid.구성업체수)||2));
+      if(cb.slots.length<n)pl.newSi=cb.slots.length;else return{fail:'빈 슬롯이 없어 필요업체를 넣을 수 없음(구성업체수 '+n+')'};
+    }
+  }
+  return pl;
+}
+// 지역 지분 후보(배열의 배열). total: 지역 빈칸들에 줄 합계를 고정할 때
+function autoFillRegionShares(cb,pl,calc,total){
+  var n=pl.freeR.length;if(!n)return[[]];
+  var minPct=Number(state.bid.최소지분율)||0,의무=Number(state.bid.지역의무지분)||0,def=Number(state.bid.기본지분율)||65;
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
+  var floor=Math.max(minPct,5);
+  var ags=pl.freeR.map(function(i){return _afAgreed(cb.slots[i]);});
+  var caps=pl.freeR.map(function(i,k){
+    var c=state.db.find(function(x){return x.업체명===cb.slots[i].업체명;});
+    var mx=(최대무시||!c)?100:_bdaiMaxPct(c,calc);
+    return Math.min(ags[k]!=null?ags[k]:(n===1||최대무시?def:100),mx);
+  });
+  if(total!=null){
+    if(n===1)return total>=minPct-1e-9?[[total]]:[];
+    var d0=_afSpread(total,caps.map(function(c){return Math.floor(c/5+1e-9)*5;}),floor);return d0?[d0]:[];
+  }
+  var lo=Math.max(floor*n,의무-pl.fixedR),out=[];
+  if(n===1)return _bdaiShareVals(lo,caps[0]).map(function(v){return[v];});
+  var allAg=ags.every(function(a){return a!=null;}),capSum=caps.reduce(function(a,b){return a+b;},0);
+  var hi=Math.min(capSum,allAg?capSum:Math.max(lo,def-pl.fixedR),100-pl.sum-floor);
+  var c5=caps.map(function(c){return Math.floor(c/5+1e-9)*5;});
+  for(var T=Math.floor(hi/5+1e-9)*5;T>=lo-1e-9;T-=5){var d=_afSpread(T,c5,floor);if(d)out.push(d);}
+  return out;
+}
+// 합계 T를 각 하한부터 채우고, 남는 몫은 한도가 큰 업체에 먼저
+function _afSpread(T,caps,floor){
+  if(caps.some(function(c){return c<floor-1e-9;}))return null;
+  var a=caps.map(function(){return floor;}),left=T-floor*caps.length;if(left<-1e-9)return null;
+  caps.map(function(c,i){return i;}).sort(function(x,y){return caps[y]-caps[x]||x-y;}).forEach(function(i){var g=Math.min(left,caps[i]-floor);a[i]=_afR(a[i]+g);left-=g;});
+  return left>1e-6?null:a;
+}
+// 한 조합에 상대 p(업체DB, 새로 넣는 경우)를 넣어 적격이 되는 첫 구성
+function autoFillEval(cb,pl,p,calc){
+  var minPct=Number(state.bid.최소지분율)||0,out=null,why='';
+  var 최대무시=calc.시평지분면제||(calc.jijaTier===1)||calc.isRail||calc.isDoRo||calc.isKEPCO;
+  var hasP=!!p||pl.pSi>=0,rest=_afR(100-pl.sum);
+  var pHi=100;
+  if(p){pHi=최대무시?100:_bdaiMaxPct(p,calc);var ag=_afAgreed(p);if(!p.is자사&&ag!=null)pHi=Math.min(pHi,ag);}
+  var list=autoFillRegionShares(cb,pl,calc,hasP?null:rest);
+  if(!list.length)return{fail:'지역업체 지분율로 지역의무지분·최소지분율을 맞출 수 없음'};
+  for(var k=0;k<list.length&&!out;k++){
+    var d=list[k],ps=hasP?_afR(rest-d.reduce(function(a,b){return a+b;},0)):0;
+    if(hasP&&(ps<=0||ps<minPct-1e-9||ps>pHi+1e-9)){why=why||'남는 지분율을 맡을 수 있는 업체가 아님';continue;}
+    var slots=cb.slots.map(function(s){return Object.assign({},s);});
+    pl.freeR.forEach(function(si,j){slots[si].지분율=d[j];slots[si].isRec=true;});
+    if(p)slots[pl.newSi]=_bdaiSlot(p,ps,'실적',calc);
+    else if(pl.pSi>=0){slots[pl.pSi].지분율=ps;slots[pl.pSi].isRec=true;}
+    if(calc.isRail&&!railIsFire(calc.공종))slots.forEach(function(s){ // 철도: 비어 있는 기술점수는 철도기술점수 DB에서
+      if(!(s.업체명||'').trim()||isDamGrp(s.grp)||(s.Func!=null&&s.Func!==''))return;
+      var rt=(state.railTechDB||[]).find(function(e){return NFC(e.업체명)===NFC(s.업체명);});
+      if(rt){s.Func=railTechCompanyTotal(rt);s.FuncNumeric=true;}
+    });
+    var res=calcSlot(Object.assign({},cb,{slots:slots}),calc);
+    if(res.적격)out={slots:slots,ps:ps,res:res};else why=res.적격사유||why;
+  }
+  return out||{fail:why};
+}
+function autoFillCompose(){ return withLegacyDBIfNeeded(function(){
+  var base=calcBid();
+  if(base.isKEPCO||base.적격모듈===적격기준_국방부)return{skip:'단독 판정 공고(한전·국방부)는 자동구성 대상이 아닙니다'};
+  if(!(base.E5>0)||!(base.E4_eff>0))return{skip:'추정가격·기초금액을 먼저 입력하세요'};
+  var regs=getRegionList(),report=[],todo=[],used=new Set();
+  state.combos.forEach(function(cb){if(!cb.비교)(cb.slots||[]).forEach(function(s){var n=(s.업체명||'').trim();if(n)used.add(n);});});
+  state.combos.forEach(function(cb,ci){
+    var calc=comboCalcFor(cb,base),pl=autoFillPlan(cb,ci,calc);
+    if(pl.skip||pl.fail){if(!pl.quiet)report.push({ci:ci,type:pl.skip?'skip':'fail',msg:pl.skip||pl.fail});return;}
+    if(pl.needNew){todo.push({cb:cb,pl:pl,calc:calc});return;}
+    var ev=autoFillEval(cb,pl,null,calc);
+    if(ev.slots)report.push({ci:ci,type:'ok',slots:ev.slots,msg:'지분율 입력',res:ev.res});
+    else report.push({ci:ci,type:'fail',msg:ev.fail});
+  });
+  // 필요업체 후보: 자사 → 실적사(순위) + 각 지역업체의 우선협정업체
+  var P=[],seen=new Set(),jong=(base.공종||'전기').indexOf('전기')>=0?'전기':((base.공종||'').indexOf('통신')>=0?'통신':'소방');
+  function addP(c){
+    if(!c||seen.has(c.업체명)||used.has(c.업체명))return;seen.add(c.업체명);
+    if(biddaiBlocked(c,'실적',base))return;
+    if(regs.length&&regionMatchCo(regs,c)&&isRegionSoloPossible(c,base))return;
+    P.push(c);
+  }
+  todo.forEach(function(t){
+    t.prio=t.pl.idx.map(function(i){var c=state.db.find(function(x){return x.업체명===t.cb.slots[i].업체명;});return c?(c[jong+'_우선협정']||'').trim():'';}).filter(Boolean);
+    t.prio.forEach(function(n){addP(state.db.find(function(x){return x.업체명===n;}));});
+  });
+  getDbByType('자사',base).forEach(addP);
+  var po=perfRankList();
+  getDbByType('실적',base).slice().sort(function(a,b){return po.indexOf(a.업체명)-po.indexOf(b.업체명);}).forEach(addP);
+  if(P.length>80)P=P.slice(0,80);
+  var W=[],E=[];
+  todo.forEach(function(t,i){
+    W.push([]);E.push([]);t.why='';
+    P.forEach(function(p){
+      var ev=autoFillEval(t.cb,t.pl,p,t.calc);E[i].push(ev);
+      if(!ev.slots){t.why=t.why||ev.fail;W[i].push(null);return;}
+      var mt=_bdaiMetrics(ev.res,t.calc);ev.prio=t.prio.indexOf(p.업체명)>=0;
+      W[i].push(1e12+(ev.prio?1e10:0)+(p.is자사?ev.ps:0)*1e7+(p.is자사?0:999-Math.min(perfRankOf(p.업체명),998))*100+
+        Math.max(0,Math.min(1,mt.margin))+(1-Math.min(1,mt.ded))*0.5+(mt.cred?0:0.5));
+    });
+  });
+  var asg=(todo.length&&P.length)?_bdaiAssign(W,todo.length,P.length):todo.map(function(){return -1;});
+  todo.forEach(function(t,i){
+    var j=asg[i],ci=t.pl.ci;
+    if(j<0){
+      var any=W[i].some(function(w){return w!=null;});
+      report.push({ci:ci,type:'fail',msg:!P.length?'남은 자사·실적사 후보가 없음':any?'가능한 필요업체가 모두 다른 조합에 배정됨':'적격이 되는 필요업체 없음'+(t.why?' ('+t.why+')':'')});return;
+    }
+    var p=P[j],ev=E[i][j];
+    report.push({ci:ci,type:'ok',slots:ev.slots,newSi:t.pl.newSi,res:ev.res,msg:ev.prio?'우선협정':p.is자사?'자사':'실적사 '+(perfRankOf(p.업체명)+1)+'순위'});
+  });
+  report.sort(function(a,b){return a.ci-b.ci;});
+  return{report:report};
+}); }
+function runAutoFill(){
+  var out;try{out=autoFillCompose();}catch(e){console.error(e);toast('자동구성 오류: '+e.message,'bad');return;}
+  if(out.skip){toast('자동구성: '+out.skip,'bad');return;}
+  if(!out.report.length){toast('조합슬롯에 업체가 없습니다 — 지역업체를 먼저 선택하세요','bad');return;}
+  var ok=out.report.filter(function(r){return r.type==='ok';}),undo=null;
+  if(ok.length){
+    undo={combos:state.combos,snap:JSON.stringify(state.combos)};
+    withLegacyDBIfNeeded(function(){
+      var calc=calcBid();
+      ok.forEach(function(r){
+        state.combos[r.ci].slots=r.slots;
+        // '필요' 목록에 있는 업체면 '필요' 유형, 아니면(신인도 보완 등) '실적' 유형
+        if(r.newSi!=null&&isEligibleForNeedType(r.slots[r.newSi].업체명,calc,r.ci,r.newSi))r.slots[r.newSi].grp='필요';
+      });
+    });
+    save();refreshCombos();undo.after=JSON.stringify(state.combos);
+  }
+  openAutoFillResult(out.report,ok.length,undo);
+}
+function openAutoFillResult(report,okN,undo){
+  var old=document.getElementById('m-auto-fill');if(old)old.remove();
+  var td='padding:5px 8px;border-top:1px solid var(--border);font-size:12px;text-align:left;vertical-align:top';
+  var col={ok:'#16a34a',fail:'#dc2626',skip:'#64748b'},lab={ok:'구성',fail:'미구성',skip:'유지'};
+  var body=report.map(function(r){
+    var t=r.type==='ok'?r.slots.filter(function(s){return (s.업체명||'').trim()&&!isDamGrp(s.grp);}).map(function(s){return esc(s.업체명)+' '+TRIMDEC(_afShare(s))+'%';}).join(' + '):'';
+    return '<tr><td style="'+td+';white-space:nowrap">조합 #'+(r.ci+1)+'</td><td style="'+td+';white-space:nowrap;font-weight:700;color:'+col[r.type]+'">'+lab[r.type]+'</td><td style="'+td+'">'+t+(t?' <span style="color:#6b7280">· ':'<span style="color:#6b7280">')+esc(r.msg||'')+(r.res&&r.res.신인도보완?' · 실적 부족 '+TRIM3(r.res.실적부족점)+'점 신인도 보완':'')+'</span></td></tr>';
+  }).join('');
+  var ov=document.createElement('div');ov.className='modal-back';ov.id='m-auto-fill';ov.style.zIndex='150';
+  ov.innerHTML='<div class="modal" style="width:640px;max-width:96vw;max-height:86vh;display:flex;flex-direction:column"><h3 style="margin-top:0">자동구성 결과 — '+okN+'개 조합 구성</h3>'+
+    '<div style="overflow:auto;flex:1"><table style="width:100%;border-collapse:collapse">'+body+'</table></div>'+
+    '<div class="row" style="justify-content:flex-end;gap:6px;margin-top:10px">'+(okN?'<button type="button" class="btn btn-ghost" data-af-undo>되돌리기</button>':'')+'<button type="button" class="btn" data-af-close style="background:#2563eb">확인</button></div></div>';
+  document.body.appendChild(ov);
+  ov.querySelector('[data-af-close]').onclick=function(){ov.remove();};
+  var u=ov.querySelector('[data-af-undo]');
+  if(u)u.onclick=function(){
+    if(state.combos!==undo.combos||JSON.stringify(state.combos)!==undo.after){toast('그 사이 조합이 바뀌어 되돌릴 수 없습니다','bad');return;}
+    state.combos.splice.apply(state.combos,[0,state.combos.length].concat(JSON.parse(undo.snap)));
+    save();refreshCombos();ov.remove();toast('자동구성 전으로 되돌렸습니다','ok');
+  };
+}
+
 // ████ SECTION: 기초금액 입력 전후 지역업체 점검 (2026-12-22) ████
 // 기초금액(또는 배율·A값)이 바뀌면 같은 공고를 '입력 전 값'과 '입력 후 값'으로 각각 판정해 달라진 점을 팝업으로 알린다.
 //  ① 구성 누락: 입력 후 기준으로 지역업체 구성 대상(단독가능 아님 · 불가/지분미달 아님 · 최대지분율 ≥ 지역의무지분)인데 조합에 없는 업체
@@ -13917,6 +14110,7 @@ function bind(){
       state.combos.splice(xci,1);save();refreshCombos();return;
     }
   });
+  $('#btn-auto-compose').addEventListener('click',runAutoFill); // 2026-12-29
   $('#btn-clear-combos').addEventListener('click',function(){
     if(!confirm('현재 '+state.combos.length+'개 조합을 모두 비우고 '+DEFAULT_COMBOS+'개로 초기화할까요?'))return;
     state.combos=Array.from({length:DEFAULT_COMBOS},emptyCombo);save();refreshCombos();
