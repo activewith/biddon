@@ -24,6 +24,7 @@ function loadApp() {
       w.alert = () => {};
       w.confirm = () => false;
       w.prompt = () => null;
+      w.TextDecoder = TextDecoder; // jsdom에 없음(HWPX 읽기)
     },
   });
   const w = dom.window;
