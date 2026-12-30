@@ -84,8 +84,20 @@ header nav button.active{background:var(--primary)}
 .bid-screen-tab-wrap.not-sent.active-wrap button[data-bid-screen]{color:#fff}
 .bid-screen-tab-wrap.not-sent.active-wrap .bid-del-btn{color:#dcfce7}
 .bid-screen-tab-wrap.not-sent.has-memo:not(.active-wrap) button[data-bid-screen]{color:#fef08a!important}
+/* 2026-12-30: 탭 생성 3일째부터도 전송 완료가 아니면 붉은색(overdue) — 새(빈) 탭 제외, 검색 강조가 우선 */
+.bid-screen-tab-wrap.not-sent.overdue{background:#991b1b}
+.bid-screen-tab-wrap.not-sent.overdue button[data-bid-screen]{color:#fecaca}
+.bid-screen-tab-wrap.not-sent.overdue .bid-del-btn{color:#fee2e2}
+.bid-screen-tab-wrap.not-sent.overdue .bid-del-btn:hover{background:#450a0a}
+.bid-screen-tab-wrap.not-sent.overdue.active-wrap{background:#dc2626}
+.bid-screen-tab-wrap.not-sent.overdue.active-wrap button[data-bid-screen]{color:#fff}
+.bid-screen-tab-wrap.not-sent.overdue.has-memo button[data-bid-screen]{color:#fef08a!important}
 .bid-screen-tab-wrap.search-hit.not-sent{background:#f59e0b}
 .bid-screen-tab-wrap.search-hit.not-sent.active-wrap{background:#fde68a}
+.bid-screen-tab-wrap.search-hit.not-sent.overdue{background:#f59e0b}
+.bid-screen-tab-wrap.search-hit.not-sent.overdue.active-wrap{background:#fde68a}
+.bid-screen-tab-wrap.search-hit.not-sent.overdue button[data-bid-screen]{color:#1a1a2e!important}
+.bid-screen-tab-wrap.search-hit.not-sent.overdue .bid-del-btn{color:#64748b}
 .bid-screen-tab-wrap.search-hit.not-sent button[data-bid-screen]{color:#1a1a2e}
 .bid-screen-tab-wrap.search-hit button[data-bid-screen]{color:#1a1a2e;font-weight:700}
 .bid-screen-tab-wrap.search-hit.active-wrap{background:#fde68a}
@@ -10014,6 +10026,9 @@ function resetBidForNewNotice(b){
 // keys: 반영할 항목(체크된 것). opts.coopClear: 단독 진행으로 뺀 협정 항목, opts.kperf: 한전 실적제한 입력값
 function applyFoundToBid(b,found,keys,opts){
   opts=opts||{};var isK=found.적격기준==='한전';
+  // 2026-12-30: 탭 생성일(미전송 붉은색 판정용) — 빈 탭에 공고를 처음 넣은 때. 같은 공고를 다시 분석해도 처음 날짜 유지
+  if(!String(b.공고명||'').trim())b.탭생성일시=new Date().toISOString();
+  else if(!b.탭생성일시)b.탭생성일시=b.공고명저장일시||new Date().toISOString();
   if(found.공사명){b.공고명=found.공사명;b.공고명저장일시=new Date().toISOString();}
   // 확정메세지/조합결과TXT 상단 헤더(공고명·공고번호·추정가격·마감일)에 쓰일 값
   if(found.공고번호)b.공고번호=found.공고번호;
@@ -13889,7 +13904,7 @@ function bind(){
     }
     // ※ 업계평균부채비율/유동비율은 초기화 제외 (공고와 무관한 상시 설정값)
     Object.assign(state.bid,{시평제한:null,분담시평:null,기초금액:null,기초배율:null,추정가격:null,배수:null,투찰률:null,투찰배수:1.02,A값:null,사정률기준:'0',
-      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기술자요구:null,유지보수통합:false,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,조합메모:'',공종:'전기',공고명:'',공고명저장일시:null,공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
+      지역의무지분:null,최소지분율:null,구성업체수:2,지역선택:[],적격기준:'',주공정예정기간:null,한전실적공고:false,한전사정가격:null,한전안전가점:false,한전변전가점:false,한전케이블:false,한전기자재:false,한전동종점수:{},한전전문자격:null,송전자격:null,전원자격:false,기술자요구:null,유지보수통합:false,기본지분율:65,lh지분율기준:null,lh순공사원가:null,소방통신추정가:null,품질평가점수:2,조합메모:'',공종:'전기',공고명:'',공고명저장일시:null,탭생성일시:new Date().toISOString(),공고번호:'',마감일:'',협정마감일_YMD:'',dbFixed:'갱신후',_기준월:currentYM(new Date())});
     (function(){var _rm=$('#in-기준월');if(_rm)_rm.value=state.bid._기준월;})(); // 2026-08-27: 공고 초기화 시 기준월도 이번 달로 리셋(재확인 필요)
     refreshDbFixedSelect(); // DB기준 드롭다운도 기본값(갱신후)으로 리셋(사용자 확정)
     (function(){var _gR=$('#in-공종');if(_gR)_gR.value='전기';var _lR=$('#o-공종-label');if(_lR)_lR.textContent='전기';syncAvgRatios('전기');})();
@@ -16378,6 +16393,7 @@ function nextBidScreenName(){
 function addBidScreen(){
   syncActiveBidScreen();
   var nb=defaultBidObj();
+  nb.탭생성일시=new Date().toISOString();
   // 2026-08-27: 기준월(_기준월)은 여기서 stamp하지 않음 — switchBidScreen()이 부르는
   // restoreBidInputsFromState()가 탭이 화면에 표시될 때 비어있으면 채워줌(한 곳에서만 처리).
   var newScreen={name:nextBidScreenName(),bid:nb,combos:defaultCombos()};
@@ -16433,6 +16449,13 @@ function searchBidScreens(term){
     if(_firstHit)_firstHit.scrollIntoView({behavior:'smooth',block:'nearest',inline:'nearest'});
   }
 }
+// 2026-12-30: 탭 생성일을 1일째로 세어 오늘이 3일째 이상인지(달력 날짜 기준). 생성일시가 없는 기존 탭은 공고명 저장일시로 판정.
+function isBidTabOverdue(b,now){
+  var iso=b&&(b.탭생성일시||b.공고명저장일시);if(!iso)return false;
+  var d=new Date(iso);if(isNaN(d.getTime()))return false;
+  var t=now?new Date(now):new Date();
+  return new Date(d.getFullYear(),d.getMonth(),d.getDate()+2)<=t;
+}
 function renderBidScreenTabs(){
   var root=document.getElementById('bid-screen-tabs');
   if(!root)return;
@@ -16474,7 +16497,7 @@ function renderBidScreenTabs(){
     var _memoStyle=_hasMemo?' style="color:#f97316;font-weight:700"':'';
     var _memoLine=_hasMemo?_memoExcerpt(scr.bid.협정메세지):'';
     var _memoTitle=_hasMemo?(_nm?(_memoLine?_nm+' ('+_memoLine+')':_nm):(_memoLine||'메모 있음')):_nm;
-    return '<span class="bid-screen-tab-wrap'+(isActive?' active-wrap':'')+(isHit?' search-hit':'')+(_hasMemo?' has-memo':'')+(_allSent?' all-sent':' not-sent')+(_isNew?' new-tab':'')+'"><button data-tab="bid" data-bid-screen="'+i+'"'+(isActive?' class="active"':'')+_memoStyle+(_memoTitle?' title="'+esc(_memoTitle)+'"':'')+'>'+esc(scr.name)+'</button>'+delBtn+'</span>';
+    return '<span class="bid-screen-tab-wrap'+(isActive?' active-wrap':'')+(isHit?' search-hit':'')+(_hasMemo?' has-memo':'')+(_allSent?' all-sent':' not-sent')+(!_allSent&&!_isNew&&isBidTabOverdue(_scrBid)?' overdue':'')+(_isNew?' new-tab':'')+'"><button data-tab="bid" data-bid-screen="'+i+'"'+(isActive?' class="active"':'')+_memoStyle+(_memoTitle?' title="'+esc(_memoTitle)+'"':'')+'>'+esc(scr.name)+'</button>'+delBtn+'</span>';
   }).join('');
   root.innerHTML=html;
   root.querySelectorAll('button[data-bid-screen]').forEach(function(btn){
