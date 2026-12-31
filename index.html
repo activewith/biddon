@@ -6994,6 +6994,11 @@ function calcSlot(combo,calc){
     // 최종 점수(lh총점)를 확정메세지·조합결과TXT에 함께 표기한다. (적격기준_LH.judge 참고)
     var _ljd=적격기준_LH.judge(합산실적,calc.실적면제?null:calc.E6,합산시평,calc.E3,순신인도,감점환산,calc.품질평가점수,calc.E5,calc.예정가격,calc.A값,calc.H7,{try:_tryCreditRescue,revert:_revertCreditRescue});
     적격=_ljd.적격;적격사유=_ljd.적격사유;감점환산=_ljd.감점환산;순신인도=_ljd.순신인도;lh데이터=_ljd.lh데이터;
+    // 2026-12-31: 단독 입찰은 시평제한이 곧 입찰참가자격이라 점수(2순위)로 보완할 수 없다. 협정 조합은 종전 판정 유지.
+    if(적격&&_참여.length===1&&calc.E3>0&&합산시평_raw<calc.E3){
+      적격=false;적격사유='시평 부족 (단독 '+FMT_NUM(Math.round(합산시평_raw))+' / 제한 '+FMT_NUM(calc.E3)+')';
+      lh데이터=Object.assign({},lh데이터,{LH점수모드:false});
+    }
   } else if(calc.적격모듈===적격기준_철도공단&&railScoreTier(calc.E5)){
     // ── 철도공단 100점 배점제 적격 판정 (별표3 전기·정보통신공사, 추정가격 3억~100억 구간) ──
     // 3억 미만/100억 이상은 이 분기에 들어오지 않고 아래 일반(else) 게이트 방식(실적/시평/신인도)으로
@@ -9447,6 +9452,25 @@ function _tryKW(t,key,r){
   }
 }
 function parseMoney(s){if(!s)return null;var n=Number(s.replace(/[,\s]/g,''));return isNaN(n)?null:n;}
+// 시평제한 보완 추출. 반환 {금액, 문구}: 금액=찾은 제한액, 문구=제한 문구는 있는데 금액을 못 찾았을 때의 원문 일부.
+// '시공능력평가액을 초과하는 지분율…' 같은 지분율·평가방법 문장은 제한이 아니므로 제외한다.
+function sipyungLimitFallback(t){
+  var W='시\\s*공\\s*능\\s*력\\s*(?:평\\s*가\\s*(?:금\\s*)?액|공\\s*시\\s*(?:금\\s*)?액)';
+  var skip=/초\s*과|지\s*분|비\s*율|미\s*만/,m,re;
+  re=new RegExp(W+'([^\\d\\n]{0,40})(?:(\\d{1,3}(?:,\\d{3}){2,}|\\d{8,})|(\\d[\\d,]*(?:\\.\\d+)?)\\s*억\\s*(?:(\\d[\\d,]*)\\s*(천\\s*만|백\\s*만|만))?)\\s*원?\\s*(?:\\([^)\\n]{0,40}\\))?\\s*이\\s*상','g');
+  while((m=re.exec(t))){
+    if(skip.test(m[1]))continue;
+    if(m[2])return{금액:parseMoney(m[2])};
+    var u=m[5]?{'천만':1e7,'백만':1e6,'만':1e4}[m[5].replace(/\s/g,'')]:0;
+    return{금액:Math.round(parseMoney(m[3])*1e8+(m[4]?parseMoney(m[4])*u:0))};
+  }
+  // "시공능력평가액이 아래 금액 이상인 자" + "시공능력평가액(원)" 표
+  m=t.match(new RegExp(W+'[^\\n]{0,60}이\\s*상[\\s\\S]{0,300}?'+W+'\\s*\\(\\s*원\\s*\\)[\\s\\S]{0,200}?(\\d{1,3}(?:,\\d{3}){2,})'));
+  if(m)return{금액:parseMoney(m[1])};
+  re=new RegExp(W+'([^\\n]{0,100}?)이\\s*상\\s*(?:인|이\\s*어|업\\s*체|자)|'+W+'\\s*으\\s*로\\s*입\\s*찰\\s*참\\s*가\\s*자\\s*격\\s*을?\\s*제\\s*한','g');
+  while((m=re.exec(t))){if(!skip.test(m[1]||''))return{문구:m[0].replace(/\s+/g,' ').slice(0,80)};}
+  return{};
+}
 function _customInstPats(){
   return customInstitutionsList().filter(function(c){return c&&c.name;}).map(function(c){
     var core=c.name.replace(/^한\s*국\s*/,'').replace(/\s+/g,'');
@@ -9940,6 +9964,11 @@ function extractBidFields(t){
       if(_sm){var _sv=Number(_sm[1].replace(/,/g,''));if(_sv>0)r.한전사정가격=_sv;}
     })();
     delete r.시평제한;delete r.분담시평;
+  }
+  // 2026-12-31: 위 패턴이 놓친 시평제한 문구 보완 — 못 찾으면 분석창에 확인 표시(시평확인필요)
+  if(r.시평제한==null&&r.적격기준!=='한전'&&r.적격기준!=='국방부'){
+    var _sf=sipyungLimitFallback(t);
+    if(_sf.금액!=null)r.시평제한=_sf.금액;else if(_sf.문구)r.시평확인필요=_sf.문구;
   }
   // 2026-12-03: 입찰참가자격 — 가공 송전선로 건설공사 적격업체 등급 요구(예: "가공 송전선로 건설공사(복도체 이상) 적격업체")
   //   A급(6도체) > B급(4도체) > C급(복도체) > D급(단도체). 문서 안에 여러 번 나오면 가장 낮은(완화된) 등급이 아니라 첫 요구를 쓰되 같은 값이면 무시.
@@ -10477,7 +10506,7 @@ function showPdfResultModal(found,preview){
   // 그 외 미검출 항목은 버튼을 막지 않고, 대신 추출값 칸을 직접입력 가능한 입력란으로 대체한다.
   var commonKeys=(found.적격기준==='한전'||found.적격기준==='국방부')?['공종','지역선택','추정가격','기초금액','적격기준','투찰률','A값']:['공종','지역선택','추정가격','기초금액','지역의무지분','최소지분율','구성업체수','적격기준','투찰률','A값'];
   var fallbackKeys={기초금액:1,A값:1}; // 미검출이어도 "미정"으로 표시하고 버튼을 막지 않음
-  var excludeKeys=['공동도급불가','입찰불가지역','공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','기초금액_미발표','한전분담비율','lh순공사원가'];
+  var excludeKeys=['공동도급불가','입찰불가지역','시평확인필요','공사명','공고번호','발주처','마감일','등록마감일','등록마감일_YMD','협정마감일_YMD','기초금액_label','기초금액_미발표','한전분담비율','lh순공사원가'];
   if(found.적격기준==='한전')excludeKeys=excludeKeys.concat(['시평제한','분담시평']);
   if(found.적격기준==='국방부')excludeKeys=excludeKeys.concat(['지역의무지분','최소지분율','구성업체수']); // 2026-12-07: 국방부는 공동계약 없음 — 공동도급 항목을 필수·개별항목 어디에도 표시하지 않음
   var _regionList=getRegionMasterList();
@@ -10655,6 +10684,7 @@ function showPdfResultModal(found,preview){
     '<h3>📄 공고문 분석 결과</h3>'+
     '<p style="font-size:12px;color:var(--muted);margin-bottom:8px">반영할 항목을 선택하세요.</p>'+
     (found.입찰불가지역?'<div id="m-pdf-region-block" style="border:2px solid #dc2626;background:#fef2f2;color:#b91c1c;border-radius:6px;padding:8px;margin:0 0 8px;font-size:14px;font-weight:700">⛔ 입찰불가지역: '+esc(found.입찰불가지역.join(', '))+' <span style="font-size:12px;font-weight:400">(설정 &gt; 지역편집에 없음)</span></div>':'')+
+    (found.시평확인필요?'<div id="m-pdf-sipyung-warn" style="border:2px solid #f59e0b;background:#fffbeb;color:#92400e;border-radius:6px;padding:8px;margin:0 0 8px;font-size:13px;font-weight:700">⚠ 시평제한 확인 필요 — 제한 문구는 있으나 금액을 찾지 못했습니다. 반영 후 [시평제한] 칸에 직접 입력하세요.<div style="font-size:12px;font-weight:400;margin-top:3px">원문: “'+esc(found.시평확인필요)+'”</div></div>':'')+
     // 2026-10-28: 공고명 표시칸(검출값 표시, 직접 수정 가능 — 반영 시 이 칸의 값이 공고명으로 저장되고 재공고 판정에도 쓰임)
     '<div id="m-pdf-bidname-box" style="border:1px solid #c7d2fe;background:#eef2ff;border-radius:6px;padding:6px 8px;margin:0 0 8px">'+
       '<div style="display:flex;align-items:center;gap:6px;font-size:12px;font-weight:700;color:#3730a3;margin-bottom:4px">공고명'+
