@@ -20,7 +20,7 @@ const must3 = () => ['필1','필2','필3'].map((n) => co({업체명:n,is실적:t
 
 test('충북 필수업체 3곳 중 2곳 구성 → 1, 목록에 빠진 업체', () => {
   setup([[['지1',60],['필1',40,'실적']],[['지2',60],['필2',40,'실적']]], [rg('지1',{지역:'충북'}), rg('지2',{지역:'충북'}), ...must3()], {지역선택:['충북']});
-  const b = badge(); assert.equal(b.n, 1); assert.match(b.t, /필수업체 1개 남음/); assert.match(b.t, /3개 중 2개 구성/); assert.match(b.t, /필3/); assert.doesNotMatch(b.t, /필1/);
+  const b = badge(); assert.equal(b.n, 1); assert.match(b.t, /필수 \(1\)/); assert.match(b.t, /3개 중 2개 구성/); assert.match(b.t, /필3/); assert.doesNotMatch(b.t, /필1/);
   assert.equal($('#must-coop-badge').nextElementSibling.id, 'btn-auto-compose');
   ev(`state.combos[1].비교=true;`); assert.equal(badge().n, 2); // 비교 조합은 구성으로 보지 않음
 });

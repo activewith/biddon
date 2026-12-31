@@ -119,6 +119,8 @@ main{padding:12px;max-width:1700px;margin:0 auto}
    인디고 톤(#dbe3fc)과 두꺼운 테두리(2px, #94a3f5)로 변경해 경계를 뚜렷하게 함. */
 #tab-bid>.panel:first-child{position:sticky;top:var(--top-sticky-h,60px);z-index:4;box-shadow:0 6px 14px -6px rgba(30,41,150,.28);background:#dbe3fc;border:2px solid #94a3f5}
 .panel h2{margin:0 0 10px 0;font-size:14px;font-weight:700;color:#0f172a;border-bottom:2px solid var(--border);padding-bottom:6px;display:flex;align-items:center;gap:8px;flex-wrap:wrap}
+/* 2026-12-31: 조합 제목줄은 PC 폭에서 한 줄 유지 — 자리가 모자라면 회색 한줄요약만 …로 줄인다(마우스를 올리면 전체 표시) */
+@media (min-width:1100px){#combo-title-row{flex-wrap:nowrap;white-space:nowrap}#combo-title-row>label,#combo-title-row>button{flex:0 0 auto}#must-coop-badge>div{white-space:normal}}
 .row{display:flex;gap:8px;flex-wrap:wrap;align-items:center}
 .field{display:flex;flex-direction:column;gap:2px}
 .field label{font-size:11px;color:var(--muted);font-weight:600}
@@ -577,7 +579,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
     </div>
 
     <div class="panel">
-      <h2>2. 조합 (기본 2개 · 필요 시 추가, 슬롯은 최대 5)
+      <h2 id="combo-title-row"><span style="flex:0 0 auto">2. 조합 (기본 2개 · 필요 시 추가, 슬롯은 최대 5)</span>
         <span id="combo-summary" style="font-size:11px;color:#6b7280;font-weight:400;min-width:0;overflow:hidden;text-overflow:ellipsis;white-space:pre;flex:0 1 auto"></span>
         <details id="must-coop-badge" class="must-region" style="margin-left:auto;position:relative;flex:0 0 auto"></details>
         <button class="btn btn-sm" id="btn-auto-compose" style="background:#7c3aed;color:#fff;font-weight:700;white-space:nowrap;flex:0 0 auto" title="현재 조합슬롯에서 비어 있는 부분만 채웁니다. 지역업체만 있으면 지역 지분율과 필요업체·지분율을, 지역 지분율까지 있으면 나머지 필요업체·지분율을 채웁니다. 입력된 지분율과 전송·비교 조합은 바꾸지 않습니다.">자동구성</button>
@@ -593,7 +595,7 @@ html.view-only #db-table th:nth-child(17),html.view-only #db-table td:nth-child(
         <label class="small" style="display:flex;align-items:center;gap:3px;cursor:pointer" title="체크 시 모든 조합의 확정메세지 메모칸에 현재 적격기준(설정>공고/적격>적격(발주처)메모에 등록한 안내(URL))을 채워 넣습니다. 해제하면 그 메모칸을 비웁니다(단, 해당 조합의 개별표시가 켜져 있으면 유지)">
           <input type="checkbox" id="chk-표시안내URL">안내(URL)
         </label>
-        <button class="btn btn-ghost btn-sm" id="btn-clear-combos">전체 조합 비우기</button>
+        <button class="btn btn-ghost btn-sm" id="btn-clear-combos" title="모든 조합을 비웁니다">전체비우기</button>
         <button class="btn btn-sm" id="btn-export-xlsx">조합결과TXT</button>
       </h2>
       <div id="kepco-solo" style="display:none;border:1px solid #a5b4fc;background:#eef2ff;border-radius:8px;padding:8px 10px;margin-bottom:10px"></div>
@@ -11611,8 +11613,7 @@ function renderMustCoopBadge(calc){
   var all=mustCoopStatus(calc||calcBid()),miss=all.filter(function(m){return !m.ci.length;});
   if(!miss.length){el.innerHTML='<summary style="list-style:none;display:none"></summary>';el.open=false;el.title='';return;}
   el.title='이 공고 지역의 필수 협정업체 '+all.length+'개 중 아직 구성되지 않은 업체가 '+miss.length+'개 남아 있습니다. 누르면 목록이 나옵니다';
-  el.innerHTML='<summary style="list-style:none;cursor:pointer;background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:3px 9px;font-size:12px;font-weight:700;white-space:nowrap">필수업체 '+
-      '<span style="display:inline-block;min-width:18px;text-align:center;background:#dc2626;color:#fff;border-radius:9px;padding:0 5px;margin:0 1px">'+miss.length+'</span>개 남음</summary>'+
+  el.innerHTML='<summary style="list-style:none;cursor:pointer;background:#fef2f2;color:#b91c1c;border:1px solid #fca5a5;border-radius:6px;padding:2px 6px;font-size:11px;font-weight:700;white-space:nowrap">필수 (<span>'+miss.length+'</span>)</summary>'+
     '<div style="position:absolute;z-index:60;top:calc(100% + 4px);right:0;min-width:240px;max-width:420px;background:#fff;color:#1f2937;border:1px solid var(--border);border-radius:6px;box-shadow:0 6px 18px rgba(0,0,0,.18);padding:8px 10px;font-size:12px;font-weight:400;line-height:1.8;text-align:left">'+
       '<div style="color:#64748b">필수업체 '+all.length+'개 중 '+(all.length-miss.length)+'개 구성 · 남은 업체</div>'+
       miss.map(function(m){return '<div><b>'+esc(m.name)+'</b> ('+esc(m.regions.join(', '))+')'+(m.block?' <span style="color:#b45309">— '+esc(m.block)+'</span>':'')+'</div>';}).join('')+'</div>';
